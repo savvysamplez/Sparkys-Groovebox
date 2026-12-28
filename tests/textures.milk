@@ -1,0 +1,28 @@
+MILKDROP_PRESET_VERSION=201
+PSVERSION=3
+PSVERSION_WARP=3
+PSVERSION_COMP=3
+[preset00]
+fDecay=0.98
+nWaveMode=6
+zoom=1.0
+warp=0.0
+warp_1=`#define K 0.5
+warp_2=`#define wob(x) sin(x*3+time)*K
+warp_3=`float2 turn(float2 p, float a) { float s, c; sincos(a, s, c); return float2(p.x*c - p.y*s, p.x*s + p.y*c); }
+warp_4=`shader_body {
+warp_5=`  float2 p = turn(uv - 0.5, 0.01 + wob(rad)*0.02) * 0.99 + 0.5;
+warp_6=`  ret = tex2D(sampler_fw_main, p).xyz;
+warp_7=`  for (int i = 0; i < 3; i++) { ret += tex2D(sampler_noise_lq, uv + i*0.1 - time*0.01).xyz * 0.01 - 0.005; }
+warp_8=`  float z = frac(ang/6.2832*8 + time*0.2);
+warp_9=`  if (z < 0.08 && rad > 0.1) ret += float3(0.2, 0.1, 0.3) * bass_att - 0.1;
+warp_10=`  ret = max(0, ret - 0.01);
+warp_11=`}
+comp_1=`sampler sampler_clouds2;
+comp_2=`float4 texsize_clouds2;
+comp_3=`shader_body {
+comp_4=`  float2 q = uv*2 - 1; float3 v = tex3D(sampler_noisevol_hq, float3(q, time*0.1)).xyz;
+comp_5=`  ret = tex2D(sampler_main, uv).xyz*1.5 + v*0.15*hue_shader;
+comp_6=`  ret += tex2D(sampler_clouds2, uv*texsize.xy*texsize_clouds2.zw*0.5).xyz*0.2 - 0.05;
+comp_7=`  ret = pow(ret, 0.8) * (rad < 0.7 ? 1 : 0.5);
+comp_8=`}

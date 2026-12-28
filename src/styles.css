@@ -3,7 +3,8 @@
 /* The layout and colours come from the approved design, mockup.png. */
 :root{color-scheme:dark;--ground:#111317;--panel:#1a1d23;--line:#353a43;--ink:#eef0f4;--quiet:#b0b7c4;--blue:#7cbcff;--orange:#ffb066;--pad:18px}
 body{margin:0;height:100vh;overflow:hidden;user-select:none;cursor:default;background:var(--ground);color:var(--ink);font:14px/1.35 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;}
-#root{height:100%;display:grid;grid-template-rows:60px 152px minmax(0,1fr)}
+#root{height:100%}
+.player{height:100%;display:grid;grid-template-rows:60px 152px minmax(0,1fr)}
 button,input{font:inherit;color:inherit}
 button{background:none;border:0;padding:0;min-width:32px;min-height:32px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:5px}
 button:hover{background:#ffffff12}
@@ -231,3 +232,16 @@ dialog::backdrop{background:#0008}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .decks{position:relative}
 .ready{position:absolute;inset:0;display:grid;place-items:center;color:var(--quiet);font-size:16px;pointer-events:none}
+.visualsButton{padding:0 10px;margin-right:10px}
+.visuals{position:fixed;inset:0;z-index:15;background:black;outline:none}
+.visuals canvas{width:100%;height:100%}
+.visuals[data-awake=false]{cursor:none}
+.visuals footer{position:absolute;inset:auto 0 0;display:flex;align-items:center;gap:8px;padding:48px 24px 18px;background:linear-gradient(transparent,#000c);transition:opacity .4s}
+.visuals[data-awake=false] footer{opacity:0}
+.visuals .playing{flex:1;min-width:0;display:grid;text-shadow:0 1px 4px black}
+.visuals .playing *{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.visuals .playing b{font-size:22px;font-weight:650;letter-spacing:-.4px}
+.visuals .box{height:34px;white-space:nowrap}
+.visuals .box:hover{background:#3b424d}
+.visuals [aria-pressed=true]{background:var(--ink);color:var(--ground)}
+.visuals~.notices{bottom:84px}

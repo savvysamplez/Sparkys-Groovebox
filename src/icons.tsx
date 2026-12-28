@@ -19,6 +19,10 @@ const shapes = {
   none: <path d="M4 12a8 8 0 1 1 16 0 8 8 0 1 1-16 0M7 12h10" />,
   warn: <path d="M12 4 2.5 20h19zM12 10v5m0 2v.5" />,
   close: <path d="M6 6l12 12M6 18 18 6" />,
+  visuals: <path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.2 2.2m8.4 8.4 2.2 2.2m0-12.8-2.2 2.2m-8.4 8.4-2.2 2.2M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0" />,
+  pin: <path d="M8 3h8l-1 7 3 4H6l3-4zM12 14v7" />,
+  grow: <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" />,
+  shrink: <path d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5" />,
   grip: <path d="M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1" strokeWidth="3" />,
 };
 

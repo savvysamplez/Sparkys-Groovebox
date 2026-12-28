@@ -1,6 +1,6 @@
 [package]
 name = "sparkys-groovebox"
-version = "0.2.0"
+version = "0.3.0"
 description = "Beat-matched music player"
 edition = "2021"
 publish = false

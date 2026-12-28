@@ -12,6 +12,7 @@ import { Queue } from "./Queue";
 import { Side } from "./Side";
 import { Songs } from "./Songs";
 import { Top } from "./Top";
+import { Visuals } from "./Visuals";
 
 const collator = new Intl.Collator("en-GB", { sensitivity: "base", numeric: true });
 /** Lower case with no accents, so "beyonce" finds "Beyoncé". */
@@ -58,6 +59,9 @@ function Player({ start }: { start: Everything }) {
   const [fixing, setFixing] = useState<number | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [dropping, setDropping] = useState(false);
+  const [watching, setWatching] = useState(false);
+  /** The user's own Milkdrop files. They're looked for each time the visuals open. */
+  const [visuals, setVisuals] = useState<string[]>([]);
 
   const say = useCallback((text: string) => {
     const id = Date.now() + Math.random();
@@ -190,14 +194,41 @@ function Player({ start }: { start: Everything }) {
   );
   const addFolder = () => attempt(open({ directory: true, multiple: true, title: "Add folders of songs" }).then((found) => add(found ?? [])));
 
+  const watch = useCallback(() => {
+    attempt(engine.visuals().then(setVisuals));
+    setWatching(true);
+  }, [attempt]);
+  const addVisuals = useCallback(
+    (paths: string[]) => {
+      if (paths.length === 0) return;
+      attempt(
+        engine.visuals(paths).then((all) => {
+          const count = all.length - visuals.length;
+          if (count > 0) {
+            say(`Added ${plural(count, "visual")}.`);
+            change({ visuals: "mine" });
+          } else {
+            say(all.length > 0 ? "No new Milkdrop files were found there." : "No Milkdrop files (.milk) were found there.");
+          }
+          setVisuals(all);
+          if (all.length > 0) setWatching(true);
+        }),
+      );
+    },
+    [attempt, change, say, visuals.length],
+  );
+
   useEffect(() => {
     const stop = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type === "enter") setDropping(payload.paths.length > 0);
       if (payload.type === "leave" || payload.type === "drop") setDropping(false);
-      if (payload.type === "drop") add(payload.paths);
+      if (payload.type === "drop") {
+        const milk = watching || (payload.paths.length > 0 && payload.paths.every((p) => /\.milk$/i.test(p)));
+        (milk ? addVisuals : add)(payload.paths);
+      }
     });
     return () => void stop.then((off) => off());
-  }, [add]);
+  }, [add, addVisuals, watching]);
 
   const changeSwitches = (switches: Switches) => {
     setSwitches(switches);
@@ -304,89 +335,108 @@ function Player({ start }: { start: Everything }) {
 
   return (
     <>
-      <Top
-        now={now}
-        mixing={!!now.mix && position >= now.mix.mixStart}
-        canPlay={!!now.current || now.queue.length > 0 || inView.length > 0}
-        sound={sound}
-        onSound={changeSound}
-        onToggle={toggle}
-      />
-      <Decks now={now} position={position} waiting={[now.current, now.next].some((s) => s && !songs.get(s.id)?.checked)} />
-      <main>
-        <Side
-          songCount={songs.size}
-          lists={lists}
-          showing={view.list}
-          sound={sound}
-          onShow={show}
-          onNewList={newList}
-          onRename={(list, name) => attempt(engine.changeList({ do: "rename", list, name }).then(setLists))}
-          onMenu={(e, list, rename) => {
-            e.preventDefault();
-            setMenu({
-              x: e.clientX,
-              y: e.clientY,
-              items: [
-                { name: "Add all to queue", act: () => queueSongs(sorted(songsIn(list.id), view.sort).map((s) => s.id)) },
-                { name: "Rename", act: rename },
-                { name: "Delete…", danger: true, act: () => deleteList(list) },
-              ],
-            });
-          }}
-          onAddFolder={addFolder}
-          onSound={changeSound}
-        />
-        <Songs
-          title={nameOf(view.list)}
-          songs={shown}
-          listKey={String(view.list)}
-          search={search}
-          sort={view.sort}
-          playing={now.current?.id ?? null}
-          next={now.next?.id ?? null}
-          finding={finding}
-          played={played}
-          selected={selected}
-          libraryEmpty={songs.size === 0}
-          onSearch={setSearch}
-          onSort={(sort) => change({ sort })}
-          onSelect={setSelected}
-          onPlay={play}
-          onQueue={queueSongs}
-          onDelete={removeSelected}
-          onMenu={songMenu}
-          onAddFolder={addFolder}
-        />
-        <Queue
+      <div className="player" inert={watching}>
+        <Top
           now={now}
-          songs={songs}
-          switches={switches}
-          progress={progress}
-          sourceName={songs.size > 0 ? nameOf(view.source) : ""}
-          onSwitches={changeSwitches}
-          onMenu={(e, queued) => {
-            e.preventDefault();
-            setMenu({
-              x: e.clientX,
-              y: e.clientY,
-              items: [
-                { name: "Play next", act: () => engine.press({ do: "move", entry: queued.entry, to: 0 }) },
-                { name: "Remove", act: () => engine.press({ do: "unqueue", entry: queued.entry }) },
-                "line",
-                { name: "Clear the queue", danger: true, act: () => engine.press({ do: "clearQueue" }) },
-              ],
-            });
-          }}
+          mixing={!!now.mix && position >= now.mix.mixStart}
+          canPlay={!!now.current || now.queue.length > 0 || inView.length > 0}
+          sound={sound}
+          onSound={changeSound}
+          onToggle={toggle}
+          onVisuals={watch}
         />
-      </main>
+        <Decks now={now} position={position} waiting={[now.current, now.next].some((s) => s && !songs.get(s.id)?.checked)} />
+        <main>
+          <Side
+            songCount={songs.size}
+            lists={lists}
+            showing={view.list}
+            sound={sound}
+            onShow={show}
+            onNewList={newList}
+            onRename={(list, name) => attempt(engine.changeList({ do: "rename", list, name }).then(setLists))}
+            onMenu={(e, list, rename) => {
+              e.preventDefault();
+              setMenu({
+                x: e.clientX,
+                y: e.clientY,
+                items: [
+                  { name: "Add all to queue", act: () => queueSongs(sorted(songsIn(list.id), view.sort).map((s) => s.id)) },
+                  { name: "Rename", act: rename },
+                  { name: "Delete…", danger: true, act: () => deleteList(list) },
+                ],
+              });
+            }}
+            onAddFolder={addFolder}
+            onSound={changeSound}
+          />
+          <Songs
+            title={nameOf(view.list)}
+            songs={shown}
+            listKey={String(view.list)}
+            search={search}
+            sort={view.sort}
+            playing={now.current?.id ?? null}
+            next={now.next?.id ?? null}
+            finding={finding}
+            played={played}
+            selected={selected}
+            libraryEmpty={songs.size === 0}
+            onSearch={setSearch}
+            onSort={(sort) => change({ sort })}
+            onSelect={setSelected}
+            onPlay={play}
+            onQueue={queueSongs}
+            onDelete={removeSelected}
+            onMenu={songMenu}
+            onAddFolder={addFolder}
+          />
+          <Queue
+            now={now}
+            songs={songs}
+            switches={switches}
+            progress={progress}
+            sourceName={songs.size > 0 ? nameOf(view.source) : ""}
+            onSwitches={changeSwitches}
+            onMenu={(e, queued) => {
+              e.preventDefault();
+              setMenu({
+                x: e.clientX,
+                y: e.clientY,
+                items: [
+                  { name: "Play next", act: () => engine.press({ do: "move", entry: queued.entry, to: 0 }) },
+                  { name: "Remove", act: () => engine.press({ do: "unqueue", entry: queued.entry }) },
+                  "line",
+                  { name: "Clear the queue", danger: true, act: () => engine.press({ do: "clearQueue" }) },
+                ],
+              });
+            }}
+          />
+        </main>
+      </div>
+      {watching && (
+        <Visuals
+          now={now}
+          mine={visuals}
+          source={view.visuals ?? "all"}
+          onSource={(visuals) => change({ visuals })}
+          onAdd={() => attempt(open({ directory: true, multiple: true, title: "Add folders of Milkdrop files" }).then((found) => addVisuals(found ?? [])))}
+          onForget={() => {
+            attempt(engine.forgetVisuals().then(() => setVisuals([])));
+            change({ visuals: "all" });
+            say("Your visuals were taken off the list. The files are still on your PC.");
+          }}
+          onClose={() => setWatching(false)}
+          say={say}
+        />
+      )}
       {menu && <Menu menu={menu} onClose={() => setMenu(null)} />}
       {question && <Ask question={question} onClose={() => setQuestion(null)} />}
       {listFor && <NewList count={listFor.length} onClose={() => setListFor(null)} onName={(name) => newList(name, listFor)} />}
       {fixed && (
         <FixBeat song={fixed} onClose={() => setFixing(null)} onFix={(nudge, barShift) => attempt(engine.fixBeat(fixed.id, nudge, barShift))} />
       )}
-      {dropping && <div className="dropping">Drop to add these songs</div>}
+      {dropping && <div className="dropping">{watching ? "Drop to add these visuals" : "Drop to add these"}</div>}
       <div className="notices" role="status">
         {notices.map((n) => (
           <p key={n.id}>{n.text}</p>

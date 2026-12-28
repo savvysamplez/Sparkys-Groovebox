@@ -149,3 +149,23 @@ fn pausing_and_jumping_never_click() {
     let jump = out.windows(2).map(|w| (w[1][0] - w[0][0]).abs()).fold(0.0, f32::max);
     assert!(jump < 0.012, "a jump of {jump}"); // the tone itself moves by up to 0.0094
 }
+
+#[test]
+fn the_visuals_hear_what_is_playing_at_any_volume() {
+    let (a, b) = (song(120.0, 220.0, 60), song(124.0, 330.0, 60));
+    let timeline = Arc::new(mix(a, b, &Options::default()));
+    let (mut deck, controls, send, _returned) = deck();
+    controls.set_volume(0.0);
+    send.send(Command::Start { number: 1, timeline, at: 5 * RATE }).unwrap();
+    assert!(controls.heard().iter().all(|s| *s == 128), "nothing is playing yet");
+    controls.playing.store(true, Relaxed);
+    let out = play(&mut deck, RATE);
+    assert!(out[RATE / 2..].iter().all(|f| f[0].abs() < 1e-3), "it's muted");
+    let heard = controls.heard();
+    let (left, right) = heard.split_at(heard.len() / 2);
+    assert_eq!(left.len(), 1024);
+    let (low, high) = (*left.iter().min().unwrap(), *left.iter().max().unwrap());
+    assert!(low < 110 && high > 146, "{low} to {high}");
+    // This song's right side is its left side upside down.
+    assert!(left.iter().zip(right).all(|(l, r)| (*l as i32 + *r as i32 - 256).abs() <= 1));
+}

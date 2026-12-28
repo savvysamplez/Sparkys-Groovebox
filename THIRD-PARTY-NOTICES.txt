@@ -145,6 +145,89 @@ SOFTWARE.
 It includes SQLite, which is in the public domain. https://sqlite.org
 
 ========================================================================
+Butterchurn (visuals), its presets, milkdrop-preset-utils and hlslparser-js
+(reading Milkdrop files). https://github.com/jberg/butterchurn
+hlslparser-js contains HLSLParser, Copyright (c) 2013 Unknown Worlds
+Entertainment, Inc., under the same licence.
+
+MIT License
+
+Copyright (c) 2013-2018 Jordan Berg
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+The built-in visuals were made by the Milkdrop community, and carry their makers'
+names:
+
+- _Aderrasi - Wanderer in Curved Space - mash0000 - faclempt kibitzing meshuggana schmaltz (Geiss color mix)
+- $$$ Royal - Mashup (197)
+- $$$ Royal - Mashup (431)
+- Flexi - alien fish pond
+- flexi - bouncing balls [double mindblob neon mix]
+- Flexi, martin + geiss - dedicated to the sherwin maxawow
+- Geiss - Cauldron - painterly 2 (saturation remix)
+- Geiss - Reaction Diffusion 2
+- Halfbreak - Funny Madness
+- Martin - acid wiring
+- martin - extreme heat
+- martin - witchcraft reloaded
+- martin [shadow harlequins shape code] - fata morgana
+- MilkDrop2077.R002
+- shifter - liquid circuitry - conjugoth
+- _Geiss - Artifact 01
+- _Geiss - Desert Rose 2
+- _Geiss - untitled
+- _Rovastar + Geiss - Hurricane Nightmare (Posterize Mix)
+- AdamFx 2 Geiss, Zylot and Flexi - Reaction Diffusion 3 (Overload Mix 2) EATIT4 hypno
+- Aderrasi - Potion of Spirits
+- Aderrasi - Storm of the Eye (Thunder) - mash0000 - quasi pseudo meta concentrics
+- Cope - The Neverending Explosion of Red Liquid Fire
+- cope + martin - mother-of-pearl
+- Eo.S. + Zylot - skylight (Stained Glass Majesty mix)
+- Flexi - area 51
+- Flexi - infused with the spiral
+- flexi - mom, why the sky looks different today
+- flexi - patternton, district of media, capitol of the united abstractions of fractopia
+- flexi - swing out on the spiral
+- flexi - what is the matrix
+- flexi + amandio c - organic [random mashup]
+- Flexi + amandio c - piercing 05 - Kopie (2) - Kopie
+- flexi + fishbrain - neon mindblob grafitti
+- flexi + geiss - pogo cubes vs. tokamak vs. game of life [stahls jelly 4.5 finish]
+- Geiss, Flexi + Stahlregen - Thumbdrum Tokamak [crossfiring aftermath jelly mashup]
+- LuxXx - Play v3 (the war within all of us)
+- martin - angel flight
+- Martin - charisma
+- martin - disco mix 4
+- Martin - liquid arrows
+- martin - The Bridge of Khazad-Dum
+- martin + flexi - diamond cutter [prismaticvortex.com] - camille - i wish i wish i wish i was constrained
+- MilkDrop2077.R033
+- Phat+fiShbRaiN+Eo.S_Mandala_Chasers_remix
+- Rovastar + Loadus + Geiss - FractalDrop (Triple Mix)
+- shifter - dark tides bdrv mix 2
+- shifter - escape (sigur ros)
+- suksma - Rovastar - Sunflower Passion (Enlightment Mix)_Phat_edit + flexi und martin shaders - circumflex in character classes in regular expression
+- yin - 393 - Artificial Inspiration (music driven - outward)
+- Zylot - True Visionary (Final Mix)
+
+========================================================================
 Symphonia (audio file reading), Mozilla Public License 2.0, used unmodified.
 Source: https://github.com/pdeljanov/Symphonia
 

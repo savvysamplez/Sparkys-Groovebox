@@ -2,7 +2,7 @@
 //! so nothing here may wait for anything else.
 
 use std::sync::{
-    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
+    atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed},
     mpsc::{channel, Receiver, Sender},
     Arc,
 };
@@ -25,7 +25,14 @@ pub struct Controls {
     pub ended: AtomicBool,
     volume: AtomicU32,
     eq: [AtomicU32; 5],
+    /// The latest sound, before the volume is applied, going round and round. Left is in
+    /// the top half of each number and right in the bottom half.
+    heard: [AtomicU32; 2 * HEARD],
+    heard_to: AtomicUsize,
 }
+
+/// How many frames of sound are handed over for drawing.
+pub const HEARD: usize = 1024;
 
 impl Default for Controls {
     fn default() -> Self {
@@ -36,6 +43,8 @@ impl Default for Controls {
             ended: AtomicBool::new(false),
             volume: AtomicU32::new(0.8f32.to_bits()),
             eq: Default::default(),
+            heard: std::array::from_fn(|_| AtomicU32::new(0)),
+            heard_to: AtomicUsize::new(0),
         }
     }
 }
@@ -51,6 +60,29 @@ impl Controls {
 
     pub fn refused(&self) -> u32 {
         self.refused.load(Relaxed)
+    }
+
+    fn hear(&self, [l, r]: Frame) {
+        let to = self.heard_to.load(Relaxed);
+        let pack = |s: f32| (s.clamp(-1.0, 1.0) * 32_767.0) as i16 as u16 as u32;
+        self.heard[to % self.heard.len()].store(pack(l) << 16 | pack(r), Relaxed);
+        self.heard_to.store(to.wrapping_add(1), Relaxed);
+    }
+
+    /// The sound that's playing now, for drawing: all of the left side then all of the
+    /// right, as bytes where 128 is silence. It isn't affected by the volume.
+    pub fn heard(&self) -> Vec<u8> {
+        if !self.playing.load(Relaxed) {
+            return vec![128; 2 * HEARD];
+        }
+        let from = self.heard_to.load(Relaxed).wrapping_sub(HEARD);
+        let read = |shift: u32| {
+            (0..HEARD).map(move |i| {
+                let both = self.heard[from.wrapping_add(i) % self.heard.len()].load(Relaxed);
+                (((both >> shift) as u16 as i16 >> 8) + 128) as u8
+            })
+        };
+        read(16).chain(read(0)).collect()
     }
 
     pub fn set_volume(&self, volume: f32) {
@@ -136,7 +168,9 @@ impl Deck {
             self.eq.follow(std::array::from_fn(|i| f32::from_bits(c.eq[i].load(Relaxed))));
             for frame in part {
                 self.volume += (volume - self.volume) * FOLLOW;
-                *frame = self.next(&c).map(|s| s * self.volume);
+                let sound = self.next(&c);
+                c.hear(sound);
+                *frame = sound.map(|s| s * self.volume);
             }
         }
         if out.is_empty() && self.gain == 0.0 {

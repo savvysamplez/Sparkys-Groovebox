@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Source } from "./show";
 
 export type Song = {
   id: number;
@@ -62,7 +63,7 @@ export type Column = "title" | "artist" | "bpm" | "seconds";
 export type Sort = { column: Column; down: boolean } | null;
 /** `null` is All songs. */
 export type ListId = number | null;
-export type View = { list: ListId; source: ListId; sort: Sort };
+export type View = { list: ListId; source: ListId; sort: Sort; visuals?: Source };
 export type Progress = { done: number; total: number };
 
 export type Everything = {
@@ -100,6 +101,12 @@ export const engine = {
   fixBeat: (song: number, nudge: number, barShift: number) => invoke<void>("fix_beat", { song, nudge, barShift }),
   setSwitches: (switches: Switches) => invoke<void>("set_switches", { switches }),
   setSound: (sound: Sound) => invoke<void>("set_sound", { sound }),
+  /** The sound that's playing, as 1024 bytes of the left side and 1024 of the right. */
+  heard: () => invoke<ArrayBuffer>("heard"),
+  /** Adds places to look for the user's own Milkdrop files, and gives back every file. */
+  visuals: (add: string[] = []) => invoke<string[]>("visuals", { add }),
+  forgetVisuals: () => invoke<void>("forget_visuals"),
+  visual: (path: string) => invoke<string>("visual", { path }),
   saveView: (view: View) => invoke<void>("save_view", { view }),
 };
 

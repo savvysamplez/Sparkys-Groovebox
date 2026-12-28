@@ -12,6 +12,8 @@ installs from one `setup.exe`.
   changes song at once.
 - Your own lists, search, sorting, and a queue you can drag into order.
 - Shuffle that favours close tempos, repeat, volume, a 5-band equaliser, and media keys.
+- **Visuals** fills the window with Milkdrop visuals that move to the music. There are 51
+  built in, and you can drop in your own `.milk` files.
 - If a beat was found slightly wrong, right-click the song and choose **Fix the beat**.
 
 ## Get the installer
@@ -32,6 +34,9 @@ info**, then **Run anyway**.
 - Finding beats takes about 15 seconds a song on a 2022 laptop, so a very big library
   takes hours. It carries on where it left off, and nothing has to wait for it: a song
   whose beats aren't known yet fades in and out instead.
+- Visuals: **N** shows the next one, **F** or a double-click fills the screen, and **Esc**
+  goes back. Milkdrop files that can't be converted are skipped. MilkDrop 3's `.milk2`
+  files aren't supported, and pictures that come with a pack aren't used.
 - The library is in `%LOCALAPPDATA%\com.savvysamplez.groovebox`. Your music files are
   never changed.
 
@@ -43,6 +48,7 @@ info**, then **Run anyway**.
 | Library, queue, choosing and loading the next song, sound output | `src-tauri/player` |
 | Window and media keys | `src-tauri/src` |
 | The screen | `src` |
+| Visuals, and converting Milkdrop files | `src/show.ts`, `src/milk.ts` |
 
 - Songs whose tempos are within the speed limit are beat matched. The next song's speed
   changes without its pitch changing, the bass swaps over halfway, and the next song
@@ -63,6 +69,7 @@ The tests make songs with drums at known times and measure how closely the mix l
 them up, then run the whole player on a folder of them, listening for gaps:
 
 ```powershell
+pnpm test   # reading Milkdrop files
 cd src-tauri
 cargo test --release -p groovebox-engine -p groovebox-player
 ```

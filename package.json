@@ -1,18 +1,22 @@
 {
   "name": "sparkys-groovebox",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "packageManager": "pnpm@11.20.0",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "test": "node --test tests/milk.test.ts",
     "tauri": "tauri",
     "app": "tauri dev"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
+    "butterchurn": "3.0.0-beta.5",
+    "hlslparser-js": "0.1.1",
+    "milkdrop-preset-utils": "0.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

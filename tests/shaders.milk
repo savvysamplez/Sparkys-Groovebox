@@ -1,0 +1,78 @@
+MILKDROP_PRESET_VERSION=201
+PSVERSION=2
+PSVERSION_WARP=2
+PSVERSION_COMP=2
+[preset00]
+fRating=5.000
+fGammaAdj=1.0
+fDecay=0.980
+fVideoEchoAlpha=0.000
+nWaveMode=0
+bAdditiveWaves=1
+fWaveAlpha=0.5
+fWaveScale=1.0
+zoom=1.01
+rot=0.0
+warp=0.0
+wave_r=1
+wave_g=1
+wave_b=1
+shapecode_0_enabled=1
+shapecode_0_sides=6
+shapecode_0_additive=1
+shapecode_0_thickOutline=0
+shapecode_0_textured=0
+shapecode_0_num_inst=1
+shapecode_0_x=0.5
+shapecode_0_y=0.5
+shapecode_0_rad=0.15
+shapecode_0_ang=0
+shapecode_0_r=1
+shapecode_0_g=0.4
+shapecode_0_b=0.1
+shapecode_0_a=0.7
+shapecode_0_r2=0
+shapecode_0_g2=0.2
+shapecode_0_b2=0.8
+shapecode_0_a2=0
+shapecode_0_border_a=0.4
+shape_0_per_frame1=ang = time*0.7; rad = 0.1 + 0.08*bass_att;
+shape_0_per_frame2=x = 0.5 + 0.2*sin(time*0.8); y = 0.5 + 0.2*cos(time*0.9);
+wavecode_0_enabled=1
+wavecode_0_samples=256
+wavecode_0_sep=0
+wavecode_0_bSpectrum=0
+wavecode_0_bUseDots=0
+wavecode_0_bDrawThick=1
+wavecode_0_bAdditive=1
+wavecode_0_scaling=1
+wavecode_0_smoothing=0.5
+wavecode_0_r=0.2
+wavecode_0_g=1
+wavecode_0_b=0.6
+wavecode_0_a=0.8
+wave_0_init1=t1 = 0;
+wave_0_per_frame1=t1 = t1 + 0.01;
+wave_0_per_point1=x = 0.5 + (0.3 + value1*0.4)*cos(sample*6.2832 + t1);
+wave_0_per_point2=y = 0.5 + (0.3 + value2*0.4)*sin(sample*6.2832 + t1);
+per_frame_1=q1 = time*0.1; q2 = bass_att;
+warp_1=`float3 noise;
+warp_2=`shader_body
+warp_3=`{
+warp_4=`    float2 d = uv - 0.5;
+warp_5=`    uv += 0.004*float2(-d.y, d.x) * sin(q1*6 + rad*12);
+warp_6=`    ret = tex2D( sampler_main, uv ).xyz;
+warp_7=`    noise = tex2D( sampler_noise_lq, uv*texsize.xy*texsize_noise_lq.zw*0.5 + rand_frame.xy ).xyz;
+warp_8=`    ret += (GetBlur1(uv) - ret)*0.05;
+warp_9=`    ret = ret*0.985 - 0.004 + (noise-0.5)*0.01;
+warp_10=`}
+comp_1=`sampler sampler_pc_main;
+comp_2=`float3 glow(float2 p) { return GetBlur2(p)*1.4; }
+comp_3=`shader_body
+comp_4=`{
+comp_5=`    ret = tex2D(sampler_pc_main, uv).xyz;
+comp_6=`    float3x3 m = float3x3(1.0,0.1,0.0, 0.0,1.0,0.1, 0.1,0.0,1.0);
+comp_7=`    ret = mul(m, ret) + glow(uv)*float3(0.6,0.8,1.0);
+comp_8=`    ret = lerp(ret, lum(ret), 0.15*saturate(q2-1));
+comp_9=`    ret *= 1 - 0.6*dot(uv-0.5, uv-0.5);
+comp_10=`}

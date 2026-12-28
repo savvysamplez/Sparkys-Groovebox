@@ -2,9 +2,9 @@ import { type CSSProperties } from "react";
 import { engine, type Now, type Sound } from "./engine";
 import { Icon, Logo } from "./icons";
 
-type Props = { now: Now; mixing: boolean; canPlay: boolean; sound: Sound; onSound: (sound: Sound) => void; onToggle: () => void };
+type Props = { now: Now; mixing: boolean; canPlay: boolean; sound: Sound; onSound: (sound: Sound) => void; onToggle: () => void; onVisuals: () => void };
 
-export function Top({ now, mixing, canPlay, sound, onSound, onToggle }: Props) {
+export function Top({ now, mixing, canPlay, sound, onSound, onToggle, onVisuals }: Props) {
   const level = sound.muted ? 0 : Math.round(sound.volume * 100);
   return (
     <header className="top">
@@ -26,6 +26,10 @@ export function Top({ now, mixing, canPlay, sound, onSound, onToggle }: Props) {
         </button>
       </div>
       <div className="volume">
+        <button className="visualsButton" onClick={onVisuals}>
+          <Icon name="visuals" />
+          Visuals
+        </button>
         <button aria-label="Mute" aria-pressed={sound.muted} onClick={() => onSound({ ...sound, muted: !sound.muted })}>
           <Icon name={level === 0 ? "muted" : "sound"} />
         </button>

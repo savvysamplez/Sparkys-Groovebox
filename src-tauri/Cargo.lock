@@ -1641,7 +1641,7 @@ dependencies = [
 
 [[package]]
 name = "groovebox-player"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "cpal",
@@ -3722,7 +3722,7 @@ dependencies = [
 
 [[package]]
 name = "sparkys-groovebox"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "groovebox-engine",

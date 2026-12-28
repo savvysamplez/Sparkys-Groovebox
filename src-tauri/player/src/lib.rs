@@ -6,6 +6,7 @@ pub mod dj;
 pub mod finder;
 pub mod library;
 pub mod sound;
+pub mod visuals;
 
 use library::Progress;
 

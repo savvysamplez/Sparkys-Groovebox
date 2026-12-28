@@ -15,7 +15,7 @@ use groovebox_player::{
     dj::{self, Ask, Desk, Now},
     finder::Finder,
     library::{Added, Library, List, Progress, SongRow},
-    sound, News, Tell,
+    sound, visuals, News, Tell,
 };
 use media::MediaKeys;
 use serde::{Deserialize, Serialize};
@@ -172,6 +172,34 @@ fn position(app: State<App>) -> (u32, f64) {
     app.desk.position()
 }
 
+/// The sound that's playing, for the visuals to draw.
+#[tauri::command]
+fn heard(app: State<App>) -> tauri::ipc::Response {
+    tauri::ipc::Response::new(app.desk.controls.heard())
+}
+
+/// Adds places to look for the user's own Milkdrop files, and returns all the files.
+#[tauri::command(async)]
+fn visuals(app: State<App>, add: Vec<PathBuf>) -> Reply<Vec<PathBuf>> {
+    let mut places: Vec<PathBuf> = app.library.setting("visuals");
+    if !add.is_empty() {
+        // Places with nothing in them aren't worth remembering.
+        places.extend(add.into_iter().filter(|p| !visuals::files(std::slice::from_ref(p)).is_empty()));
+        plain_words(app.library.save_setting("visuals", &places))?;
+    }
+    Ok(visuals::files(&places))
+}
+
+#[tauri::command(async)]
+fn forget_visuals(app: State<App>) -> Reply<()> {
+    plain_words(app.library.save_setting("visuals", &Vec::<PathBuf>::new()))
+}
+
+#[tauri::command(async)]
+fn visual(path: PathBuf) -> Reply<String> {
+    plain_words(visuals::read(&path))
+}
+
 #[tauri::command]
 fn set_switches(app: State<App>, switches: Switches) {
     app.desk.ask(Ask::Switches(switches));
@@ -270,7 +298,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             everything, add_songs, remove_songs, change_list, fix_beat, press, position, set_switches, set_sound,
-            save_view
+            save_view, heard, visuals, forget_visuals, visual
         ])
         .build(tauri::generate_context!())
         .expect("the app window couldn't open")
