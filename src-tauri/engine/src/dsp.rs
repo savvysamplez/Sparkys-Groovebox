@@ -1,5 +1,7 @@
 //! Small audio building blocks.
 
+use signalsmith_stretch::Stretch;
+
 use crate::{Frame, SAMPLE_RATE};
 
 /// The bass part of a signal. It runs forwards then backwards, so nothing shifts
@@ -29,6 +31,36 @@ fn lowpass<'a>(frames: impl Iterator<Item = &'a mut Frame>, cutoff_hz: f64) {
             *sample = y as f32;
         }
     }
+}
+
+/// Bends the timing of a sound, keeping its notes the same. `source` gives frames of it from
+/// anywhere, and `at` says which second of it belongs at a second of the result.
+pub fn stretch(source: impl Fn(i64, usize) -> Vec<Frame>, at: impl Fn(f64) -> f64, len: usize) -> Vec<Frame> {
+    const RATE: f64 = SAMPLE_RATE as f64;
+    let mut stretcher = Stretch::preset_default(2, SAMPLE_RATE);
+    // The stretcher answers late, so it is fed that far ahead.
+    let ahead_in = stretcher.input_latency() as f64;
+    let ahead_out = stretcher.output_latency() as f64;
+    let feed_until = |out: i64| (at((out as f64 + ahead_out) / RATE) * RATE + ahead_in).round() as i64;
+
+    const BLOCK: usize = 256;
+    let warm_up = 64 * BLOCK as i64;
+    let mut result = Vec::with_capacity(len + BLOCK);
+    let mut block = [[0.0f32; 2]; BLOCK];
+    let mut out = -warm_up;
+    let mut fed = feed_until(out);
+    while out < len as i64 {
+        let next = feed_until(out + BLOCK as i64);
+        let input = source(fed, (next - fed) as usize);
+        stretcher.process(input.as_flattened(), block.as_flattened_mut());
+        if out >= 0 {
+            result.extend_from_slice(&block);
+        }
+        fed = next;
+        out += BLOCK as i64;
+    }
+    result.truncate(len);
+    result
 }
 
 /// Turns down only the moments that would distort, easing in and out around them.

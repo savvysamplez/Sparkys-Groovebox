@@ -1,14 +1,26 @@
-//! The five-band equaliser, and the limiter that stops boosted sound distorting.
+//! The equalisers with 5 and 18 bands, and the limiter that stops boosted sound distorting.
 
 use std::f64::consts::TAU;
 
 use crate::{Frame, SAMPLE_RATE};
 
-pub const BANDS: [f64; 5] = [60.0, 230.0, 910.0, 3600.0, 14000.0];
-/// The most a band can be turned up or down, in decibels.
+pub const FEW: usize = 5;
+pub const MANY: usize = 18;
+const ALL: usize = FEW + MANY;
+/// The five bands and then the eighteen. Only one set is in use at a time.
+pub const BANDS: [f64; ALL] = [
+    60.0, 230.0, 910.0, 3600.0, 14000.0, //
+    55.0, 77.0, 110.0, 156.0, 220.0, 311.0, 440.0, 622.0, 880.0, 1200.0, 1800.0, 2500.0, 3500.0, 5000.0, 7000.0, 10000.0, 14000.0, 20000.0,
+];
+/// The most a slider can turn its band up or down, in decibels.
 pub const MOST: f32 = 12.0;
-/// The bands are two octaves apart, so each one covers about that much.
-const Q: f64 = 0.7;
+/// A filter may have to do more than its slider says, to make up for its neighbours.
+const HARDEST: f32 = 24.0;
+
+/// Each band covers about as much as there is between it and the next: two octaves, or half of one.
+fn q(band: usize) -> f64 {
+    if band < FEW { 0.7 } else { 2.6 }
+}
 
 #[derive(Clone, Copy, Default)]
 struct Band {
@@ -19,14 +31,27 @@ struct Band {
 }
 
 impl Band {
-    fn set(&mut self, hz: f64, gain: f32) {
+    fn new(band: usize, gain: f32) -> Self {
+        let mut new = Self::default();
+        new.set(band, gain);
+        new
+    }
+
+    fn set(&mut self, band: usize, gain: f32) {
         self.gain = gain;
         let amp = 10f64.powf(gain as f64 / 40.0);
-        let w = TAU * hz / SAMPLE_RATE as f64;
-        let alpha = w.sin() / (2.0 * Q);
+        let w = TAU * BANDS[band] / SAMPLE_RATE as f64;
+        let alpha = w.sin() / (2.0 * q(band));
         let a0 = 1.0 + alpha / amp;
         self.b = [(1.0 + alpha * amp) / a0, -2.0 * w.cos() / a0, (1.0 - alpha * amp) / a0];
         self.a = [-2.0 * w.cos() / a0, (1.0 - alpha / amp) / a0];
+    }
+
+    /// How much it changes a steady tone, in decibels.
+    fn change(&self, hz: f64) -> f64 {
+        let w = TAU * hz / SAMPLE_RATE as f64;
+        let size = |[a, b, c]: [f64; 3]| (a + b * w.cos() + c * (2.0 * w).cos()).powi(2) + (b * w.sin() + c * (2.0 * w).sin()).powi(2);
+        10.0 * (size(self.b) / size([1.0, self.a[0], self.a[1]])).log10()
     }
 
     fn run(&mut self, frame: &mut Frame) {
@@ -40,27 +65,49 @@ impl Band {
     }
 }
 
-pub struct Eq([Band; 5]);
+/// What every filter has to do, for either set of sliders. The eighteen bands reach into each
+/// other, so they're worked out together, until each slider gets what it says.
+pub fn gains(few: &[f32; FEW], many: Option<&[f32; MANY]>) -> [f32; ALL] {
+    let mut gains = [0.0; ALL];
+    let Some(many) = many else {
+        gains[..FEW].copy_from_slice(&few.map(|g| g.clamp(-MOST, MOST)));
+        return gains;
+    };
+    let want = many.map(|g| g.clamp(-MOST, MOST));
+    if want == [0.0; MANY] {
+        return gains;
+    }
+    let mut bands: [Band; MANY] = std::array::from_fn(|i| Band::new(FEW + i, want[i]));
+    for _ in 0..40 {
+        for i in 0..MANY {
+            let gets: f64 = bands.iter().map(|b| b.change(BANDS[FEW + i])).sum();
+            let gain = bands[i].gain + want[i] - gets as f32;
+            bands[i].set(FEW + i, gain.clamp(-HARDEST, HARDEST));
+        }
+    }
+    for (gain, band) in gains[FEW..].iter_mut().zip(bands) {
+        // What's too little to hear isn't worth a filter.
+        *gain = if band.gain.abs() < 0.02 { 0.0 } else { band.gain };
+    }
+    gains
+}
+
+pub struct Eq([Band; ALL]);
 
 impl Default for Eq {
     fn default() -> Self {
-        let mut bands = [Band::default(); 5];
-        for (band, hz) in bands.iter_mut().zip(BANDS) {
-            band.set(hz, 0.0);
-        }
-        Self(bands)
+        Self(std::array::from_fn(|i| Band::new(i, 0.0)))
     }
 }
 
 impl Eq {
     /// Moves each band part of the way to `gains`. Called every few milliseconds, so
     /// dragging a slider is smooth.
-    pub fn follow(&mut self, gains: [f32; 5]) {
-        for ((band, hz), want) in self.0.iter_mut().zip(BANDS).zip(gains) {
-            let want = want.clamp(-MOST, MOST);
+    pub fn follow(&mut self, gains: [f32; ALL]) {
+        for (i, (band, want)) in self.0.iter_mut().zip(gains).enumerate() {
             if band.gain != want {
                 let gap = want - band.gain;
-                band.set(hz, if gap.abs() < 0.05 { want } else { band.gain + gap * 0.3 });
+                band.set(i, if gap.abs() < 0.05 { want } else { band.gain + gap * 0.3 });
             }
         }
     }
@@ -124,8 +171,12 @@ impl Limiter {
 mod tests {
     use super::*;
 
+    fn few(gains: [f32; FEW]) -> [f32; ALL] {
+        super::gains(&gains, None)
+    }
+
     /// Loudness change in decibels for a steady tone.
-    fn change(hz: f64, gains: [f32; 5]) -> f64 {
+    fn change(hz: f64, gains: [f32; ALL]) -> f64 {
         let mut eq = Eq::default();
         for _ in 0..200 {
             eq.follow(gains);
@@ -156,17 +207,40 @@ mod tests {
 
     #[test]
     fn each_band_moves_its_own_sound() {
-        for (n, hz) in BANDS.into_iter().enumerate() {
+        for (n, hz) in BANDS[..FEW].iter().copied().enumerate() {
             for gain in [12.0, -12.0] {
                 let mut gains = [0.0; 5];
                 gains[n] = gain;
-                let moved = change(hz, gains);
+                let moved = change(hz, few(gains));
                 assert!((moved - gain as f64).abs() < 0.2, "{hz} Hz moved {moved:.1} dB");
                 // Two bands away it is left almost alone.
-                let far = change(BANDS[(n + 2) % 5], gains);
+                let far = change(BANDS[(n + 2) % 5], few(gains));
                 assert!(far.abs() < 1.5, "{hz} Hz leaked {far:.1} dB");
             }
         }
+    }
+
+    #[test]
+    fn each_of_the_eighteen_gives_what_it_says() {
+        let slope: [f32; MANY] = std::array::from_fn(|i| 12.0 - i as f32 * 24.0 / 17.0);
+        let wavy: [f32; MANY] = std::array::from_fn(|i| ((i as f32 * 0.8).sin() * 9.0).round());
+        let mut one = [0.0; MANY];
+        one[8] = 6.0;
+        for want in [slope, wavy, one, [12.0; MANY], [-12.0; MANY]] {
+            let gains = super::gains(&[12.0; FEW], Some(&want));
+            assert_eq!(gains[..FEW], [0.0; FEW], "the five rest");
+            for i in (0..MANY).step_by(3) {
+                let moved = change(BANDS[FEW + i], gains);
+                assert!((moved - want[i] as f64).abs() < 0.3, "{} Hz moved {moved:.1} and not {} dB", BANDS[FEW + i], want[i]);
+            }
+        }
+        // Between two bands that are the same, it doesn't sag or bulge much.
+        let between = change(1_000.0, super::gains(&[0.0; FEW], Some(&[12.0; MANY])));
+        assert!((between - 12.0).abs() < 1.5, "{between:.1} dB");
+        assert_eq!(super::gains(&[3.0; FEW], Some(&[0.0; MANY])), [0.0; ALL]);
+        // Even the worst there could be stays within reason.
+        let zigzag = super::gains(&[0.0; FEW], Some(&std::array::from_fn(|i| if i % 2 == 0 { 12.0 } else { -12.0 })));
+        assert!(zigzag.iter().all(|g| g.is_finite() && g.abs() <= HARDEST));
     }
 
     #[test]

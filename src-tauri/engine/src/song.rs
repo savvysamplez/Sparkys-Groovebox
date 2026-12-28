@@ -13,6 +13,8 @@ use crate::{
 const TARGET_LUFS: f64 = -14.0;
 /// Points a second in a song's outline, the picture of its loudness.
 pub const OUTLINE_RATE: usize = 10;
+/// The same, for drawing it zoomed in.
+pub const FINE_RATE: usize = 100;
 
 #[derive(Clone)]
 pub struct Song {
@@ -81,7 +83,7 @@ impl Song {
         let gain = level(&frames)?;
         turn(&mut frames, gain);
         let (starts, ends) = playing_range(&frames);
-        let outline = Arc::new(outline(&frames));
+        let outline = Arc::new(outline(&frames, OUTLINE_RATE));
         Ok(Song { title, frames: Arc::new(frames), beats: None, starts, ends, gain, outline })
     }
 
@@ -106,9 +108,10 @@ impl Song {
     }
 }
 
-fn outline(frames: &[Frame]) -> Vec<u8> {
+/// Loudness from 0 to 255, `rate` times a second.
+pub fn outline(frames: &[Frame], rate: usize) -> Vec<u8> {
     frames
-        .chunks(SAMPLE_RATE as usize / OUTLINE_RATE)
+        .chunks(SAMPLE_RATE as usize / rate)
         .map(|c| {
             let power = c.iter().map(|f| f[0] * f[0] + f[1] * f[1]).sum::<f32>();
             ((power / (2 * c.len()) as f32).sqrt() * 2.5 * 255.0).min(255.0) as u8

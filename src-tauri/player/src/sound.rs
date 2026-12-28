@@ -21,6 +21,8 @@ use groovebox_engine::{
 
 /// An open sound device stops Windows sleeping, so it's closed after this long paused.
 const LINGER: Duration = Duration::from_secs(10);
+/// Longer while the sampler or the DJ decks are showing, so the first press isn't late.
+const READY: Duration = Duration::from_secs(5 * 60);
 
 /// Runs the sound on a thread of its own, opening and closing the device as needed.
 /// `failed` hears about it when there's nothing to play through.
@@ -31,25 +33,33 @@ pub fn start(deck: Deck, controls: Arc<Controls>, failed: impl Fn(String) + Send
     thread::spawn(move || {
         let mut stream: Option<Stream> = None;
         let mut last_played = Instant::now();
-        let mut awake = false;
+        let (mut awake, mut was_ready) = (false, false);
         loop {
-            let playing = controls.playing.load(Relaxed);
+            let playing = controls.playing.load(Relaxed) || controls.sampling.load(Relaxed);
+            let ready = controls.ready.load(Relaxed) || controls.booth.load(Relaxed);
+            let now_ready = ready && !std::mem::replace(&mut was_ready, ready);
             if playing != awake {
                 keep_awake(playing);
                 awake = playing;
             }
-            if playing {
+            // Other apps keep the PC awake themselves while they play.
+            let playing = playing || controls.piping();
+            if playing || now_ready {
                 last_played = Instant::now();
             }
-            if lost.swap(false, Relaxed) || (stream.is_some() && last_played.elapsed() > LINGER) {
+            if lost.swap(false, Relaxed) || (stream.is_some() && last_played.elapsed() > if ready { READY } else { LINGER }) {
                 stream = None;
                 deck.lock().unwrap_or_else(|e| e.into_inner()).hush();
             }
-            if playing && stream.is_none() {
+            if (playing || now_ready) && stream.is_none() {
                 match open_stream(&deck, &lost) {
                     Ok(opened) => stream = Some(opened),
+                    Err(_) if !playing => {}
                     Err(e) => {
+                        deck.lock().unwrap_or_else(|e| e.into_inner()).stop_samples();
+                        controls.sampling.store(false, Relaxed);
                         controls.playing.store(false, Relaxed);
+                        controls.pipes.iter().for_each(|p| p.open.store(false, Relaxed));
                         failed(format!("{e:#}."));
                     }
                 }
@@ -143,14 +153,14 @@ fn build<T: SizedSample + FromSample<f32>>(
 /// line between samples. At the usual rate the sound passes through unchanged.
 struct RateChange {
     step: f64,
-    /// Position in the sound, where 0 is `last` and 1 is the first new sample.
+    /// Position in the sound, where 0 and 1 are `last` and 2 is the first new sample.
     at: f64,
-    last: Frame,
+    last: [Frame; 2],
 }
 
 impl RateChange {
     fn new(step: f64) -> Self {
-        Self { step, at: 1.0, last: [0.0; 2] }
+        Self { step, at: 2.0, last: [[0.0; 2]; 2] }
     }
 
     /// How many new samples it takes to make `frames` of output.
@@ -158,13 +168,13 @@ impl RateChange {
         if frames == 0 {
             return 0;
         }
-        (self.at + self.step * (frames - 1) as f64).ceil() as usize
+        (self.at + self.step * (frames - 1) as f64).ceil() as usize - 1
     }
 
     fn next(&mut self, sound: &[Frame]) -> Frame {
         let before = self.at.floor();
         let part = (self.at - before) as f32;
-        let get = |i: usize| if i == 0 { self.last } else { sound.get(i - 1).copied().unwrap_or_default() };
+        let get = |i: usize| if i < 2 { self.last[i] } else { sound.get(i - 2).copied().unwrap_or_default() };
         let a = get(before as usize);
         self.at += self.step;
         if part == 0.0 {
@@ -176,8 +186,10 @@ impl RateChange {
 
     fn finish(&mut self, sound: &[Frame]) {
         self.at -= sound.len() as f64;
-        if let Some(last) = sound.last() {
-            self.last = *last;
+        match sound {
+            [.., a, b] => self.last = [*a, *b],
+            [only] => self.last = [self.last[1], *only],
+            [] => {}
         }
     }
 }
@@ -205,7 +217,7 @@ mod tests {
 
     #[test]
     fn other_rates_carry_on_smoothly_between_blocks() {
-        for step in [44_100.0 / 48_000.0, 44_100.0 / 32_000.0] {
+        for step in [44_100.0 / 48_000.0, 44_100.0 / 96_000.0, 44_100.0 / 192_000.0, 44_100.0 / 32_000.0] {
             let out = play(step, &[100, 1, 7, 480, 333]);
             for (i, s) in out.iter().enumerate() {
                 assert!((*s as f64 - i as f64 * step).abs() < 0.01, "{i}: {s}");

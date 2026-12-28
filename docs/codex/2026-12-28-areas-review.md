@@ -1,0 +1,21 @@
+# Desktop player review
+
+Confidence labels are based on static review of the supplied source.
+
+1. **A missing decks element crashes song drops. Conditional.** `src/App.tsx:553`, `src/App.tsx:677`, `src/Drag.tsx:13`. With Windows listening active, drag a song file into the window. If the replacement `Listening` view has no `.decks` element, the drag overlay throws during render and dropping the file can also throw during hit testing. `Listening` is omitted from the copy, so its markup is unverified. Make deck geometry optional, skip the deck drop zones when the element is absent, and give the overlay a fallback position.
+
+2. **Saving one sample can mark a different sample as saved. Sure.** `src/Sampler.tsx:199`, `src/Sampler.tsx:73`, `src/Popups.tsx:263`. Start saving sample A, dismiss the dialog while the save is pending, then open and edit B before the save and refresh finish. A’s completion attaches A’s file to B and clears B’s dirty flag. A later Save Changes can target A, and leaving B can discard edits without warning. Apply the completion only if the current work still matches the saved sample ID and edit revision.
+
+3. **The library resize handle measures itself. Sure.** `src/App.tsx:559`, `src/Edge.tsx:32`, `src/Edge.tsx:39`, `src/styles.css:456`. Unfold the library and drag its divider, or focus it and press Right Arrow. The first `.left` in `main` is the divider, so resizing starts from its 12 px width and saves that same width on release. The library jumps to its minimum. Target the library aside explicitly, for example with `:scope > aside.left`.
+
+4. **An in-flight Grab can leave Space assigned to the sample. Sure.** `src/App.tsx:104`, `src/App.tsx:551`, `src/Sampler.tsx:44`. With the sampler open and a tune playing, click Grab, then click the sampler heading while the grab request is pending. When the new sample appears, the sampler stays active and Space starts the sample while the tune continues. Set the active area to decks when a successful Grab opens the sampler, and keep the area selection for opening a saved sample separate.
+
+5. **Clicking Mute or Volume leaves the sampler in control of Space. Sure.** `src/Top.tsx:29`, `src/Top.tsx:47`, `src/App.tsx:475`, `src/App.tsx:505`. With a sample open, click its heading to activate the sampler, then click Mute or the top volume slider and press Space. The volume controls are outside the decks area marker, so Space still controls the sample. Mark the top-bar controls that belong to decks with the decks area, at a level that stays visible when an area fills the window.
+
+6. **Showing hidden turntables can unexpectedly fill the window again. Sure.** `src/layouts.ts:38`, `src/App.tsx:441`, `src/App.tsx:545`. Choose Just listening, then click the top Turntables button twice. The first click hides the turntables and restores the normal layout. The second resurrects the old fullscreen request and hides the side panels again. Clear the stored fullscreen request when its area becomes unavailable.
+
+7. **Tabbing to a waveform slider makes Space do nothing. Sure.** `src/App.tsx:505`, `src/Sampler.tsx:674`. Open a sample, Tab to its Start or End handle, then press Space. The global handler gives Space to the underlying `<button>`, but the handle is a slider with no click action. Exclude slider-role handles from the button exception so Space reaches sample playback and the arrows continue to move the handle.
+
+8. **Escape cancels a queue drag and also exits the enlarged queue. Sure.** `src/App.tsx:486`, `src/Queue.tsx:51`, `src/Queue.tsx:83`. Enlarge a nonempty queue, hold a row’s drag handle, then press Escape. The capture listener shrinks the queue before the handle can cancel the drag. Let drag handlers consume Escape first and only exit the enlarged view if it was unhandled.
+
+9. **The enlarged area inherits the visual editor’s negative margins. Sure.** `src/styles.css:288`, `src/styles.css:472`, `src/Area.tsx:32`. Enlarge the sampler or turntables and leave that area active. The global `.big` rule extends its box 18 px beyond each side of the viewport, clipping both vertical sides of the active outline. Scope the margin and padding rule to the visual editor, or give the player’s enlarged state its own class.

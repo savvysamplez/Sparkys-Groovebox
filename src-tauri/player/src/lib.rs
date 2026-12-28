@@ -1,11 +1,17 @@
 //! Everything the player does apart from the window: the library, finding beats in the
 //! background, choosing what comes next, and mixing it in.
 
+pub mod cable;
 pub mod choose;
 pub mod dj;
+pub mod files;
 pub mod finder;
 pub mod library;
+pub mod listen;
+pub mod rack;
+pub mod sampler;
 pub mod sound;
+pub mod studio;
 pub mod visuals;
 
 use library::Progress;

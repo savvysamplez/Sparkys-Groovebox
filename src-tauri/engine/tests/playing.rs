@@ -7,6 +7,8 @@ use groovebox_engine::{
     analyse::Beats,
     deck::{deck, Command, Deck},
     mix::{mix, skip, Kind, Options, Timeline},
+    pads::{Hit, Sample, WAITING},
+    score::{Clip, Score, Turn},
     song::Song,
     Frame, SAMPLE_RATE,
 };
@@ -168,4 +170,124 @@ fn the_visuals_hear_what_is_playing_at_any_volume() {
     assert!(low < 110 && high > 146, "{low} to {high}");
     // This song's right side is its left side upside down.
     assert!(left.iter().zip(right).all(|(l, r)| (*l as i32 + *r as i32 - 256).abs() <= 1));
+}
+
+/// A sample that's the same all the way through, so it's easy to see where it plays.
+fn steady(level: i16, frames: usize) -> Sample {
+    Arc::new(vec![[level; 2]; frames])
+}
+
+#[test]
+fn pads_play_over_the_music_and_land_on_the_beat() {
+    let (mut deck, controls, send, _returned) = deck();
+    controls.set_volume(1.0);
+    let hit = |hit: Hit| send.send(Command::Pads(hit)).unwrap();
+    play(&mut deck, RATE); // the volume takes a moment to get there
+    let sample = steady(8_000, 5_000);
+    hit(Hit::Load { slot: 1, sample: Some(sample.clone()) });
+    hit(Hit::Play { slot: 1, at: 0, when: None });
+    deck.render(&mut []);
+    assert!(controls.sampling.load(Relaxed), "the sound device is opened for it");
+
+    // On its own, with nothing playing.
+    let out = play(&mut deck, RATE);
+    assert!(out[1_000..4_800].iter().all(|f| (f[0] - 8_000.0 / 32_767.0).abs() < 1e-3));
+    assert!(out[6_000..].iter().all(|f| f[0] == 0.0) && !controls.sampling.load(Relaxed));
+    assert_eq!(controls.pads(), [0; 9]);
+
+    // Over the music, at the beat it's told to wait for. The music itself carries on just the same.
+    let timeline = Arc::new(Timeline::solo(song(120.0, 220.0, 60)));
+    send.send(Command::Start { number: 1, timeline: timeline.clone(), at: 0 }).unwrap();
+    controls.playing.store(true, Relaxed);
+    play(&mut deck, 4 * RATE);
+    let beat = timeline.on_beat(controls.place().1 + RATE / 4).unwrap();
+    assert_eq!(beat, 4 * RATE + RATE / 2);
+    hit(Hit::Play { slot: 1, at: 0, when: Some((1, beat)) });
+    let from = controls.place().1;
+    let out = play(&mut deck, RATE);
+    let delay = 4 * RATE - from; // turning the music up at the start took a moment
+    let first = out.iter().position(|f| f[0] + f[1] > 0.4).unwrap();
+    let limiter = first as i64 - (beat - from) as i64;
+    assert!((0..400).contains(&limiter), "it came {limiter} frames after the beat, {delay}");
+    assert!(out[first + 5_100..].iter().all(|f| (f[0] + f[1]).abs() < 1e-3), "only the music is left");
+    assert_eq!(Arc::strong_count(&sample), 2);
+}
+
+#[test]
+fn pads_loop_stop_and_change_without_clicking() {
+    let (mut deck, controls, send, _returned) = deck();
+    controls.set_volume(1.0);
+    let hit = |hit: Hit| send.send(Command::Pads(hit)).unwrap();
+    let (one, two) = (steady(8_000, 3_000), steady(-8_000, 3_000));
+    hit(Hit::Load { slot: 2, sample: Some(one.clone()) });
+    hit(Hit::Loop { slot: 2, on: true });
+    hit(Hit::Play { slot: 2, at: 1_500, when: None });
+    let mut out = play(&mut deck, 48_000);
+    assert!(out[1_000..].iter().all(|f| f[0] > 0.2), "it goes round");
+    hit(Hit::Gain { slot: 2, gain: 0.5 });
+    out.extend(play(&mut deck, 4_800));
+    assert!((out.last().unwrap()[0] - 0.122).abs() < 0.01);
+    hit(Hit::Load { slot: 2, sample: Some(two) });
+    hit(Hit::Play { slot: 2, at: 1_500, when: None });
+    out.extend(play(&mut deck, 4_800));
+    assert!(out.last().unwrap()[0] < -0.1);
+    assert_eq!(Arc::strong_count(&one), 1, "it lets go of the old one");
+    hit(Hit::Play { slot: 2, at: 0, when: Some((0, usize::MAX)) });
+    hit(Hit::StopAll);
+    out.extend(play(&mut deck, 4_800));
+    assert_eq!((out.last().unwrap()[0], controls.pads()[2]), (0.0, 0));
+    let jump = out.windows(2).map(|w| (w[1][0] - w[0][0]).abs()).fold(0.0, f32::max);
+    assert!(jump < 0.02, "a jump of {jump}");
+
+    // A sample that's only listened to is heard, but isn't kept with what was playing.
+    let kept = controls.grabber.take(60).len();
+    hit(Hit::Load { slot: 0, sample: Some(one) });
+    hit(Hit::Play { slot: 0, at: 0, when: Some((9, 9)) });
+    deck.render(&mut [[0.0; 2]; 0]);
+    let out = play(&mut deck, 2_000);
+    assert!(out[1_000][0] > 0.2 && controls.pads()[0] != WAITING);
+    assert!(controls.grabber.take(60).len() <= kept);
+}
+
+#[test]
+fn the_next_beat_is_found_all_through_a_mix() {
+    let (a, b) = (song(120.0, 220.0, 60), song(124.0, 330.0, 60));
+    let timeline = mix(a, b, &Options::default());
+    let beat = RATE / 2; // the songs start on a beat half a second in, at 120 a minute
+    let second = |s: f64| (s * RATE as f64) as usize;
+    assert_eq!(timeline.on_beat(second(10.2)), Some(21 * beat));
+    assert_eq!(timeline.on_beat(second(10.05)), Some(second(10.05)), "a little late is near enough");
+    let middle = (timeline.summary.mix_start + timeline.summary.mix_end) / 2.0;
+    assert_eq!(timeline.on_beat(second(middle)).unwrap() % beat, 0, "the first song's beat carries on through the mix");
+    let after = timeline.b_alone_from() + 1_000;
+    let from_b = timeline.on_beat(after).unwrap();
+    let b_time = timeline.b_position(from_b) as f64 / RATE as f64;
+    let beats = (b_time - 0.5) * 124.0 / 60.0;
+    assert!(from_b >= after && (beats - beats.round()).abs() < 0.05, "{beats}");
+    assert_eq!(timeline.on_beat(timeline.len()), None);
+}
+
+#[test]
+fn the_studio_gives_way_to_the_music() {
+    let (mut deck, controls, send, _returned) = deck();
+    controls.set_volume(1.0);
+    let sound = steady(8_000, 5 * RATE);
+    let clip = Clip { sound, track: 0, at: 0, len: 5 * RATE, every: 5 * RATE };
+    let score = Arc::new(Score::new(vec![clip], 5 * RATE, RATE as f64 / 2.0, [1.0; 8], true));
+    send.send(Command::Start { number: 1, timeline: Arc::new(Timeline::solo(song(120.0, 220.0, 60))), at: 0 }).unwrap();
+    controls.playing.store(true, Relaxed);
+    play(&mut deck, RATE);
+
+    // The music is told to pause a moment after the studio starts, which mustn't stop the studio.
+    send.send(Command::Studio(Turn::Load(score.clone()))).unwrap();
+    send.send(Command::Studio(Turn::Play { at: 0 })).unwrap();
+    play(&mut deck, 1_000);
+    controls.playing.store(false, Relaxed);
+    let out = play(&mut deck, RATE);
+    assert!(controls.studio() > 0 && out[5_000..].iter().all(|f| (f[0] - 8_000.0 / 32_767.0).abs() < 1e-3));
+
+    controls.playing.store(true, Relaxed);
+    let out = play(&mut deck, RATE);
+    assert_eq!(controls.studio(), 0);
+    assert!(out[1_000..].iter().all(|f| (f[0] + f[1]).abs() < 1e-3), "only the music is left");
 }

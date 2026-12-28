@@ -6,19 +6,23 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::{
-        atomic::Ordering::Relaxed,
-        mpsc::{channel, Receiver, RecvTimeoutError, Sender},
-        Arc, Mutex,
+        atomic::{AtomicU32, Ordering::Relaxed},
+        mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError},
+        Arc, Mutex, Weak,
     },
     thread,
     time::{Duration, Instant},
 };
 
+pub mod booth;
+
 use groovebox_engine::{
+    booth::Mixer,
     deck::{Command, Controls},
     mix::{self, Options, Summary, Timeline},
-    song::Song,
-    SAMPLE_RATE,
+    pads::Hit,
+    song::{self, Song},
+    Frame, SAMPLE_RATE,
 };
 use serde::{Deserialize, Serialize};
 
@@ -42,6 +46,11 @@ pub enum Ask {
     Toggle,
     Skip,
     MixNow,
+    /// Mix these two songs where the user says, in seconds on the timeline the screen shows.
+    /// With no length, it stays as long as it was.
+    Fade { current: i64, next: i64, start: f64, length: Option<f64> },
+    /// Go back to choosing where to mix them.
+    AutoFade,
     /// Jump to a time, in seconds on the timeline the screen shows.
     Seek { number: u32, seconds: f64 },
     Queue { songs: Vec<i64>, next: bool },
@@ -56,8 +65,12 @@ pub enum Ask {
     Refresh(i64),
     /// Songs were taken out of the library.
     Removed(Vec<i64>),
+    /// Play this slot of the sampler on the next beat.
+    OnBeat { slot: usize, stop: u32, stops: Arc<AtomicU32> },
     /// Sound can't be played, with the reason.
     SoundFailed(String),
+    /// Something for the decks that are worked by hand.
+    Booth(booth::Press),
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -91,10 +104,14 @@ pub struct Now {
     pub next: Option<OnDeck>,
     /// How the next song will be mixed in, once that's planned.
     pub mix: Option<Summary>,
+    /// The user chose where that mix goes.
+    pub by_hand: bool,
     /// A skip or a double-clicked song is on its way.
     pub busy: bool,
     pub queue: Vec<Queued>,
     pub played: Vec<i64>,
+    /// The decks, while they're worked by hand.
+    pub hands: Option<booth::Hands>,
 }
 
 /// Where to carry on next time.
@@ -134,6 +151,22 @@ struct Pending {
     sent: Instant,
 }
 
+/// A mix that's being planned, on a thread of its own so the buttons never wait for it.
+struct Planning {
+    from: u32,
+    songs: [Arc<Song>; 2],
+    done: Receiver<Timeline>,
+}
+
+/// Where the user wants the mix between two songs.
+#[derive(Clone, Copy)]
+struct ByHand {
+    current: i64,
+    next: i64,
+    start: f64,
+    length: Option<f64>,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Hurry {
     No,
@@ -158,6 +191,7 @@ pub struct Dj {
     now: Arc<Mutex<Now>>,
     /// Songs to find beats in first.
     urgent: Arc<Mutex<Vec<i64>>>,
+    on_show: Arc<Mutex<Vec<(i64, Weak<Vec<Frame>>)>>>,
     tell: Tell,
 
     queue: Vec<Queued>,
@@ -172,9 +206,11 @@ pub struct Dj {
     next: Option<Next>,
     playing: Option<Playing>,
     pending: Option<Pending>,
+    planning: Option<Planning>,
     number: u32,
     wants_play: bool,
     hurry: Hurry,
+    by_hand: Option<ByHand>,
     /// The next mix needs planning, or planning again.
     unplanned: bool,
     /// There's nothing to go on to until something changes.
@@ -187,6 +223,11 @@ pub struct Dj {
     resuming: Option<Place>,
     changed: bool,
     saved: (Place, Instant),
+    booth: Option<booth::Booth>,
+    /// The booth opens as soon as the deck has settled.
+    opening: Option<Mixer>,
+    /// Songs from a booth that closed, until the sound thread has let go of them.
+    lent: Vec<Arc<Song>>,
 }
 
 /// What the rest of the app uses to talk to the DJ.
@@ -196,11 +237,22 @@ pub struct Desk {
     pub controls: Arc<Controls>,
     pub now: Arc<Mutex<Now>>,
     pub urgent: Arc<Mutex<Vec<i64>>>,
+    /// The songs that are loaded. They aren't kept in memory for this.
+    loaded: Arc<Mutex<Vec<(i64, Weak<Vec<Frame>>)>>>,
 }
 
 impl Desk {
     pub fn ask(&self, ask: Ask) {
         let _ = self.asks.send(ask);
+    }
+
+    /// A loaded song's loudness a hundred times a second, for drawing it zoomed in.
+    pub fn fine_outline(&self, id: i64) -> Option<Vec<u8>> {
+        Some(song::outline(&self.frames(id)?, song::FINE_RATE))
+    }
+
+    fn frames(&self, id: i64) -> Option<Arc<Vec<Frame>>> {
+        self.loaded.lock().unwrap().iter().find(|(loaded, _)| *loaded == id)?.1.upgrade()
     }
 
     /// The timeline that's playing, and the time in it in seconds.
@@ -222,15 +274,13 @@ pub fn start(
     let (load, to_load) = channel::<i64>();
     let (loaded_send, loaded) = channel();
     let wanted = Arc::new(Mutex::new(HashSet::new()));
-    let desk = Desk { asks, controls: controls.clone(), now: Arc::default(), urgent: Arc::default() };
+    let desk = Desk { asks, controls: controls.clone(), now: Arc::default(), urgent: Arc::default(), loaded: Arc::default() };
 
     let (shelf, still_wanted) = (library.clone(), wanted.clone());
     thread::spawn(move || {
         for id in to_load {
             if still_wanted.lock().unwrap().contains(&id) {
-                let song = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| open(&shelf, id)))
-                    .unwrap_or_else(|_| Err("This file seems to be damaged".to_string()));
-                if loaded_send.send(Loaded { id, song }).is_err() {
+                if loaded_send.send(Loaded { id, song: open_safely(&shelf, id) }).is_err() {
                     return;
                 }
             }
@@ -252,6 +302,7 @@ pub fn start(
         wanted,
         now: desk.now.clone(),
         urgent: desk.urgent.clone(),
+        on_show: desk.loaded.clone(),
         tell,
         queue: Vec::new(),
         entries: 0,
@@ -262,15 +313,20 @@ pub fn start(
         next: None,
         playing: None,
         pending: None,
+        planning: None,
         number: 0,
         wants_play: false,
         hurry: Hurry::No,
+        by_hand: None,
         unplanned: true,
         out_of_songs: false,
         slack: 0.0,
         jump: None,
         changed: true,
         saved: (Place::default(), Instant::now()),
+        booth: None,
+        opening: None,
+        lent: Vec::new(),
     };
     dj.enqueue(queue, false);
     if let Some(Place { id: Some(id), .. }) = dj.resuming {
@@ -294,6 +350,10 @@ pub fn start(
     desk
 }
 
+fn open_safely(library: &Library, id: i64) -> Result<Song, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| open(library, id))).unwrap_or_else(|_| Err("This file seems to be damaged".to_string()))
+}
+
 fn open(library: &Library, id: i64) -> Result<Song, String> {
     let known = library.known(id).map_err(|e| format!("{e:#}"))?;
     let song = match &known.findings {
@@ -307,7 +367,16 @@ fn open(library: &Library, id: i64) -> Result<Song, String> {
 
 impl Dj {
     fn answer(&mut self, ask: Ask) {
+        let ask = match ask {
+            Ask::Booth(press) => return self.press(press),
+            ask if self.booth.is_some() => match self.answer_in_booth(ask) {
+                Some(ask) => ask,
+                None => return,
+            },
+            ask => ask,
+        };
         match ask {
+            Ask::Booth(_) => {}
             Ask::Play(id) => {
                 self.resuming = None;
                 self.next = Some(Next { id, entry: None, forced: true, song: None });
@@ -334,6 +403,21 @@ impl Dj {
                     self.hurry = Hurry::Mix;
                     self.unplanned = true;
                 }
+            }
+            Ask::Fade { current, next, start, length } => {
+                let wanted = ByHand { current, next, start, length };
+                let old = self.by_hand.replace(wanted);
+                if self.fade_by_hand().is_none() || self.locked() || self.hurry == Hurry::Skip {
+                    self.by_hand = old; // the music has moved on
+                } else {
+                    let same = old.filter(|o| (o.current, o.next) == (current, next));
+                    self.by_hand = Some(ByHand { length: length.or(same.and_then(|o| o.length)), ..wanted });
+                    self.hurry = Hurry::No;
+                    self.unplanned = true;
+                }
+            }
+            Ask::AutoFade => {
+                self.unplanned |= self.by_hand.take().is_some();
             }
             Ask::Seek { number, seconds } => self.seek(number, seconds),
             Ask::Queue { songs, next } => {
@@ -384,6 +468,14 @@ impl Dj {
                     self.next = None;
                 }
                 self.queue_changed();
+            }
+            Ask::OnBeat { slot, stop, stops } => {
+                if stops.load(Relaxed) != stop {
+                    return; // everything was stopped after it was pressed
+                }
+                let beat = self.at().filter(|_| self.wants_play).and_then(|(playing, at)| Some((playing.number, playing.timeline.on_beat(at)?)));
+                let _ = self.commands.send(Command::Pads(Hit::Play { slot, at: 0, when: beat }));
+                return;
             }
             Ask::SoundFailed(reason) => {
                 self.pause();
@@ -463,11 +555,26 @@ impl Dj {
         self.at().is_some_and(|(p, at)| p.mixes && at + (LOCKED * RATE) as usize >= p.timeline.join_from())
     }
 
+    /// Where the user wants the coming mix, if they've said.
+    fn fade_by_hand(&self) -> Option<ByHand> {
+        let (current, next) = (self.current.as_ref()?.id, self.next.as_ref()?.id);
+        self.by_hand.filter(|h| (h.current, h.next) == (current, next))
+    }
+
     // ---- Keeping going ----
 
     fn tick(&mut self) {
         while self.returned.try_recv().is_ok() {} // frees finished songs' memory
+        self.lent.retain(|song| Arc::strong_count(song) > 1);
+        if self.booth.is_some() {
+            return self.tick_in_booth();
+        }
         self.settle();
+        if self.pending.is_none() {
+            if let Some(mixer) = self.opening.take() {
+                return self.open_booth(mixer);
+            }
+        }
         self.take_loaded();
         if self.pending.is_none() {
             if let Some((number, seconds, asked)) = self.jump.take() {
@@ -546,7 +653,7 @@ impl Dj {
             self.resuming = None;
             return;
         }
-        let asked_for = self.queue.iter().any(|q| q.id == id) || self.next.as_ref().is_some_and(|n| n.id == id && n.forced);
+        let asked_for = self.booth.is_some() || self.queue.iter().any(|q| q.id == id) || self.next.as_ref().is_some_and(|n| n.id == id && n.forced);
         if asked_for {
             let why = if gone { "The file isn't there any more" } else { problem };
             (self.tell)(News::Notice(format!("{title} can't play. {why}.")));
@@ -586,6 +693,7 @@ impl Dj {
             self.queue.retain(|q| q.entry != entry);
         }
         self.hurry = Hurry::No;
+        self.by_hand = None;
         self.unplanned = true;
         self.queue_changed();
     }
@@ -705,19 +813,46 @@ impl Dj {
             return;
         }
 
-        if self.unplanned && !self.locked() {
+        self.take_plan();
+        if self.unplanned && self.planning.is_none() && self.pending.is_none() && !self.locked() {
             let (Some((playing, at)), Some(current)) = (self.at(), &self.current) else { return };
             let from = playing.number;
+            let by_hand = self.fade_by_hand();
             let options = Options {
                 max_change: self.switches.max_change,
-                not_before: at as f64 / RATE + NOTICE + self.slack,
+                // A long mix takes longer to prepare.
+                not_before: at as f64 / RATE + NOTICE + self.slack + by_hand.and_then(|h| h.length).unwrap_or(0.0).min(60.0) / 30.0,
                 soon: self.hurry == Hurry::Mix,
+                start: by_hand.map(|h| h.start),
+                length: by_hand.and_then(|h| h.length),
                 ..Options::default()
             };
-            let timeline = mix::mix(current.song.clone(), song, &options);
+            let (a, b) = (current.song.clone(), song);
+            let songs = [a.clone(), b.clone()];
+            let (send, done) = channel();
+            thread::spawn(move || send.send(mix::mix(a, b, &options)));
+            self.planning = Some(Planning { from, songs, done });
             self.unplanned = false;
-            self.send(timeline, true, |number, timeline| Command::Swap { number, timeline, from, shift: 0 });
         }
+    }
+
+    /// Sends a finished plan to the deck, unless something has changed since it was asked for.
+    fn take_plan(&mut self) {
+        let Some(planning) = &self.planning else { return };
+        let timeline = match planning.done.try_recv() {
+            Ok(timeline) => timeline,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => return self.planning = None,
+        };
+        let Some(Planning { from, songs: [a, b], .. }) = self.planning.take() else { return };
+        let same = self.current.as_ref().is_some_and(|c| Arc::ptr_eq(&c.song, &a))
+            && self.next.as_ref().and_then(|n| n.song.as_ref()).is_some_and(|s| Arc::ptr_eq(s, &b));
+        let in_time = self.at().is_some_and(|(p, at)| p.number == from && at < timeline.join_from());
+        if self.unplanned || !same || !in_time || self.locked() {
+            self.unplanned = true;
+            return;
+        }
+        self.send(timeline, true, |number, timeline| Command::Swap { number, timeline, from, shift: 0 });
     }
 
     /// Plays a song from a point, whatever was playing before.
@@ -790,8 +925,9 @@ impl Dj {
         if self.resuming.is_some() || (!now && self.saved.1.elapsed() < Duration::from_secs(5)) {
             return;
         }
-        let place = Place { id: self.current.as_ref().map(|c| c.id), seconds: self.seconds() };
-        if self.at().is_some() && place != self.saved.0 {
+        let in_booth = self.booth_place();
+        let place = in_booth.unwrap_or_else(|| Place { id: self.current.as_ref().map(|c| c.id), seconds: self.seconds() });
+        if (in_booth.is_some() || self.at().is_some()) && place != self.saved.0 {
             let _ = self.library.save_setting("place", &place);
         }
         self.saved = (place, Instant::now());
@@ -811,22 +947,29 @@ impl Dj {
                 loading: song.is_none(),
             }
         };
-        let current = self.current.as_ref().map(|c| on_deck(c.id, Some(&c.song)));
+        let (hands, front) = self.hands(on_deck).unzip();
+        let in_front = hands.as_ref().zip(front).and_then(|(h, side): (&booth::Hands, usize)| Some(h.decks[side].as_ref()?.song.clone()));
+        let current = self.current.as_ref().map(|c| on_deck(c.id, Some(&c.song))).or(in_front);
         let next = self.next.as_ref().map(|n| on_deck(n.id, n.song.as_ref()));
         let playing = self.playing.as_ref();
         let mut played: Vec<i64> = self.played.iter().copied().collect();
         played.sort();
         *self.now.lock().unwrap() = Now {
             number: playing.map_or(0, |p| p.number),
-            playing: self.wants_play,
+            playing: if hands.is_some() { self.decks_playing() } else { self.wants_play },
             mix: playing.filter(|p| p.mixes && next.is_some()).map(|p| p.timeline.summary.clone()),
+            by_hand: self.fade_by_hand().is_some(),
             busy: self.hurry == Hurry::Skip,
             current,
             next,
             queue: self.queue.clone(),
             played,
+            hands,
         };
-        let ids = self.current.iter().map(|c| c.id).chain(self.next.iter().map(|n| n.id));
+        let current = self.current.iter().map(|c| (c.id, &c.song)).chain(self.songs_in_hand());
+        let next = self.next.iter().filter_map(|n| Some((n.id, n.song.as_ref()?)));
+        *self.on_show.lock().unwrap() = current.chain(next).map(|(id, song)| (id, Arc::downgrade(&song.frames))).collect();
+        let ids = self.songs_in_hand().map(|(id, _)| id).chain(self.current.iter().map(|c| c.id)).chain(self.next.iter().map(|n| n.id));
         *self.urgent.lock().unwrap() = ids.chain(self.queue.iter().map(|q| q.id)).chain(self.order.iter().copied()).collect();
         (self.tell)(News::Now);
     }

@@ -1,5 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Grid } from "./snippet";
+import type { Order } from "./plugins";
+import type { SavedLayout } from "./layouts";
+import type { Preset, Reach } from "./shaping.ts";
 import type { Source } from "./show";
+import type { Mixer, Side, SideNow } from "./mixer";
 
 export type Song = {
   id: number;
@@ -43,6 +48,9 @@ export type Mix = {
   bStart: number;
 };
 
+/** A song on one of the DJ decks. `beats` are in seconds, and `bars` says which of them start a bar. */
+export type InHand = OnDeck & { number: number; beats: number[]; bars: boolean[] };
+
 export type Queued = { entry: number; id: number };
 
 export type Now = {
@@ -52,18 +60,87 @@ export type Now = {
   current: OnDeck | null;
   next: OnDeck | null;
   mix: Mix | null;
+  /** The user chose where that mix goes. */
+  byHand: boolean;
   busy: boolean;
   queue: Queued[];
   played: number[];
+  /** The two decks while they're worked by hand, and any songs being loaded on to them. */
+  hands: { decks: (InHand | null)[]; loading: (number | null)[] } | null;
 };
 
 export type Switches = { shuffle: boolean; noReplay: boolean; repeat: boolean; maxChange: number };
-export type Sound = { volume: number; muted: boolean; eq: number[] };
+/** `many` is whether the eighteen `bands` are in use, and not the five in `eq`. */
+export type Sound = { volume: number; muted: boolean; eq: number[]; bands: number[]; many: boolean };
 export type Column = "title" | "artist" | "bpm" | "seconds";
 export type Sort = { column: Column; down: boolean } | null;
 /** `null` is All songs. */
 export type ListId = number | null;
-export type View = { list: ListId; source: ListId; sort: Sort; visuals?: Source };
+/** `sites` are ones the user added themselves, and `grab` is how many seconds a grab takes. */
+export type View = { list: ListId; source: ListId; sort: Sort; visuals?: Watch; names?: boolean; sites?: Site[]; turntables?: boolean; arm?: boolean; grab?: number; grid?: Grid; layout?: Layout; layouts?: SavedLayout[]; snap?: Grid; reach?: Reach; presets?: Preset[]; plugins?: Order };
+/** Areas the user has made bigger or smaller, in pixels. The others look after themselves. */
+export type Sizes = { turntables?: number; samplerTurntables?: number; wave?: number; bigWave?: number; left?: number; right?: number };
+export type Layout = { sizes: Sizes; folded: ("left" | "right")[] };
+/** What the studio plays, with times in beats. */
+export type Plan = {
+  /** How long a beat is, in seconds. */
+  beat: number;
+  beats: number;
+  levels: number[];
+  looped: boolean;
+  parts: { path: string; speed: number; track: number; at: number; long: number; every: number }[];
+};
+/** What the studio knows of a sample. There's no tempo if it was saved without its beats. */
+export type SampleSound = { seconds: number; bpm: number | null; picture: number[] };
+/** A music site on the web. */
+export type Site = { name: string; address: string };
+/** What's playing outside the player, while it's listening to that. */
+export type Outside = { on: boolean; playing: boolean; title: string; artist: string; canToggle: boolean; canSkip: boolean };
+/** Another app on this PC. `trouble` is why it isn't coming through, though it's `on`. */
+export type OtherApp = { id: string; name: string; on: boolean; playing: boolean; trouble: string };
+/** The built-in cable, which plays other apps through the Groovebox. It only looks for them while it's on. */
+export type Cable = { on: boolean; apps: OtherApp[] };
+/** A plugin in the rack. `trouble` is why it was left out, if it was. */
+export type Effect = { key: number; name: string; vendor: string; on: boolean; trouble: string };
+/** A plugin on this PC. `kinds` are what it says it is, and `added` is when it was installed. */
+export type FoundEffect = { name: string; vendor: string; kinds: string[]; added: number; path: string; id: string };
+/** The user's own plugins. `delay` is how much later they make the sound, in milliseconds. */
+export type EffectsNow = {
+  on: boolean;
+  plugins: Effect[];
+  /** The names of the sets that were saved. */
+  saved: string[];
+  found: FoundEffect[];
+  unusable: string[];
+  /** How many have been checked, out of how many. */
+  looking: [number, number] | null;
+  busy: boolean;
+  delay: number;
+};
+type EffectsTurn =
+  | { do: "look"; again: boolean }
+  | { do: "on"; on: boolean }
+  | { do: "add"; path: string; id: string }
+  | { do: "remove" | "open"; key: number }
+  | { do: "move"; key: number; to: number }
+  | { do: "switch"; key: number; on: boolean }
+  | { do: "save" | "use" | "forget"; name: string };
+/** Which visuals to watch: one of these, or a category of the user's own. */
+export type Watch = Source | `in:${string}`;
+/** A visual in the My Visuals folder. */
+export type Made = { path: string; name: string; category: string; by: string; look: string | null };
+export type MyVisuals = { added: string[]; made: Made[] };
+/** A sample in the My Samples folder. */
+export type Sample = { path: string; name: string; category: string };
+export type Pad = { path: string; looped: boolean };
+export type Pads = { pads: (Pad | null)[]; volume: number; onBeat: boolean };
+/** `pictures` are the sound on each pad, as the lowest and highest it goes in each column. */
+export type Samples = { made: Sample[]; pads: Pads; pictures: (number[] | null)[] };
+/** A sound that's held ready to be changed. */
+export type Taken = { id: number; seconds: number };
+export type Rhythm = { times: number[]; bars: boolean[]; bpm: number };
+/** What to do to it, in seconds. */
+export type Edit = { from: number; to: number; reverse: boolean; speed: number; fade: number };
 export type Progress = { done: number; total: number };
 
 export type Everything = {
@@ -74,16 +151,36 @@ export type Everything = {
   sound: Sound;
   view: View | null;
   progress: Progress;
+  outside: Outside;
+  cable: Cable;
+  effects: EffectsNow;
 };
 
 type Press =
   | { do: "play"; song: number }
-  | { do: "toggle" | "skip" | "mixNow" | "clearQueue" }
+  | { do: "toggle" | "skip" | "mixNow" | "clearQueue" | "autoFade" }
+  /** Mixes these two songs at `start` seconds. With no length, it stays as long as it was. */
+  | { do: "fade"; current: number; next: number; start: number; length: number | null }
   | { do: "seek"; number: number; seconds: number }
   | { do: "queue"; songs: number[]; next: boolean }
   | { do: "move"; entry: number; to: number }
   | { do: "unqueue"; entry: number }
   | { do: "order"; songs: number[] };
+
+type BoothPress =
+  | { do: "open" | "mix"; mixer: Mixer }
+  | { do: "close" }
+  /** With no side, it goes on a deck that isn't playing. */
+  | { do: "load"; side: Side | null; song: number }
+  | { do: "play"; side: Side }
+  | { do: "cue"; side: Side; down: boolean }
+  | { do: "seek"; side: Side; at: number }
+  /** Moves it by hand to a time, or lets go. */
+  | { do: "hold"; side: Side; to: number | null }
+  | { do: "nudge"; side: Side; by: number }
+  | { do: "speed"; side: Side; speed: number }
+  | { do: "lock"; side: Side; on: boolean }
+  | { do: "sync"; side: Side | null };
 
 type ListChange =
   | { do: "new"; name: string; songs: number[] }
@@ -94,8 +191,25 @@ type ListChange =
 export const engine = {
   everything: () => invoke<Everything>("everything"),
   press: (press: Press) => invoke<void>("press", { press }),
+  /** Something for the DJ decks. */
+  booth: (press: BoothPress) => invoke<void>("booth", { press }),
+  boothSides: () => invoke<SideNow[]>("booth_sides"),
+  /** How loud a loaded song's low, middle and high parts are, 150 times a second. */
+  songPicture: (song: number) => invoke<ArrayBuffer>("song_picture", { song }),
+  outside: (press: "listen" | "stop" | "toggle" | "skip") => invoke<void>("outside", { press }),
+  /** Turns the cable on or off. */
+  cable: (on: boolean) => invoke<void>("set_cable", { on, app: null, through: true }),
+  /** Whether one app comes through the cable. */
+  cableApp: (app: string, through: boolean) => invoke<void>("set_cable", { on: null, app, through }),
+  /** Something for the user's plugins. What it did comes back as news. */
+  effects: (turn: EffectsTurn) => invoke<void>("effects", { turn }),
+  /** Opens a music site in a window of its own, or in the user's web browser, and listens to it. */
+  openOnline: ({ name, address }: Site, browser: boolean) => invoke<void>("open_online", { name, address, browser }),
+  forgetOnline: () => invoke<void>("forget_online"),
+  /** While this is on, closing the window sends "leave-creator" instead. */
+  creating: (on: boolean) => invoke<void>("creating", { on }),
   position: () => invoke<[number, number]>("position"),
-  addSongs: (paths: string[]) => invoke<{ new: number; already: number; unsupported: number }>("add_songs", { paths }),
+  addSongs: (paths: string[]) => invoke<{ new: number; already: number; unsupported: number; songs: number[] }>("add_songs", { paths }),
   removeSongs: (songs: number[]) => invoke<void>("remove_songs", { songs }),
   changeList: (change: ListChange) => invoke<List[]>("change_list", { change }),
   fixBeat: (song: number, nudge: number, barShift: number) => invoke<void>("fix_beat", { song, nudge, barShift }),
@@ -103,10 +217,65 @@ export const engine = {
   setSound: (sound: Sound) => invoke<void>("set_sound", { sound }),
   /** The sound that's playing, as 1024 bytes of the left side and 1024 of the right. */
   heard: () => invoke<ArrayBuffer>("heard"),
-  /** Adds places to look for the user's own Milkdrop files, and gives back every file. */
-  visuals: (add: string[] = []) => invoke<string[]>("visuals", { add }),
+  /** Adds places to look for the user's own Milkdrop files, and gives back everything of theirs. */
+  visuals: (add: string[] = []) => invoke<MyVisuals>("visuals", { add }),
+  /** Opens the visuals' own window, or brings it forward. */
+  openVisuals: () => invoke<void>("open_visuals"),
+  openMaths: () => invoke<void>("open_maths"),
   forgetVisuals: () => invoke<void>("forget_visuals"),
   visual: (path: string) => invoke<string>("visual", { path }),
+  /** Gives back where it went. `old` is the one it takes the place of. */
+  saveVisual: (category: string, name: string, text: string, old: string | null) => invoke<string>("save_visual", { category, name, text, old }),
+  deleteVisual: (path: string) => invoke<void>("delete_visual", { path }),
+  /** Reads a picture from anywhere on the PC. */
+  openPicture: (path: string) => invoke<ArrayBuffer>("open_picture", { path }),
+  /** Reads one that's kept in My Visuals. */
+  picture: (name: string) => invoke<ArrayBuffer>("picture", { name }),
+  savePicture: (name: string, png: Uint8Array) => invoke<void>("save_picture", png, { headers: { name } }),
+  openMyVisuals: () => invoke<void>("open_my_visuals"),
+  /** A loaded song's loudness a hundred times a second, or nothing if it isn't loaded. */
+  fineOutline: (song: number) => invoke<ArrayBuffer>("fine_outline", { song }),
+  /** Takes hold of the last so many seconds that played. */
+  grab: (seconds: number) => invoke<Taken>("grab", { seconds }),
+  openSample: (path: string) => invoke<Taken>("open_sample", { path }),
+  sampleRhythm: (id: number) => invoke<Rhythm | null>("sample_rhythm", { id }),
+  /** The lowest and highest it goes in each column, as bytes where 128 is silence. */
+  sampleOutline: (id: number, from: number, to: number, count: number) => invoke<ArrayBuffer>("sample_outline", { id, from, to, count }),
+  /** Plays it with these changes, from `at` seconds into the result. */
+  listenToSample: (id: number, edit: Edit, gain: number, looped: boolean, at: number) => invoke<void>("listen_to_sample", { id, edit, gain, looped, at }),
+  tuneSample: (gain: number, looped: boolean) => invoke<void>("tune_sample", { gain, looped }),
+  stopSample: () => invoke<void>("stop_sample"),
+  /** Gives back where it went. */
+  saveSample: (saving: { id: number; edit: Edit; beats: number[]; gain: number; looped: boolean; category: string; name: string; old: string | null }) => invoke<string>("save_sample", { saving }),
+  deleteSample: (path: string) => invoke<void>("delete_sample", { path }),
+  samples: () => invoke<Samples>("samples"),
+  setPads: (pads: Pads) => invoke<Samples>("set_pads", { pads }),
+  /** Pads count from 1. With `stop` and no pad, everything stops. */
+  pressPad: (pad: number | null, stop = false) => invoke<void>("press_pad", { pad, stop }),
+  /** Where the sample being listened to and then each pad has got to: -1 is quiet, and -2 is waiting for the beat. */
+  padPlaces: () => invoke<number[]>("pad_places"),
+  samplerReady: (on: boolean) => invoke<void>("sampler_ready", { on }),
+  /** Plays one that was saved, to hear what it is. */
+  hearSample: (path: string) => invoke<void>("hear_sample", { path }),
+  /** What the studio was working on last. */
+  studioLast: () => invoke<unknown>("studio_last"),
+  keepStudio: (piece: unknown) => invoke<void>("keep_studio", { piece }),
+  studioSound: (path: string) => invoke<SampleSound>("studio_sound", { path }),
+  /** If it's playing already, it carries on from the same beat. */
+  setStudio: (plan: Plan) => invoke<void>("set_studio", { plan }),
+  /** Plays from a time in seconds, or stops. */
+  playStudio: (at: number | null) => invoke<void>("play_studio", { at }),
+  /** In seconds, or -1 if it isn't playing. */
+  studioPlace: () => invoke<number>("studio_place"),
+  /** Lets go of the samples while something else is showing. */
+  restStudio: () => invoke<void>("rest_studio"),
+  grooves: () => invoke<Sample[]>("grooves"),
+  saveGroove: (category: string, name: string, text: string, old: string | null) => invoke<string>("save_groove", { category, name, text, old }),
+  openGroove: (path: string) => invoke<string>("open_groove", { path }),
+  deleteGroove: (path: string) => invoke<void>("delete_groove", { path }),
+  /** Saves what it plays as a song in the library, or as a sample. */
+  finishGroove: (plan: Plan, asSong: boolean, category: string, name: string, old: string | null) => invoke<string>("finish_groove", { plan, asSong, category, name, old }),
+  openMySamples: () => invoke<void>("open_my_samples"),
   saveView: (view: View) => invoke<void>("save_view", { view }),
 };
 

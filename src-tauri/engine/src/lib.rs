@@ -2,11 +2,19 @@
 //! It knows nothing about the window or the sound card, so it can be tested alone.
 
 pub mod analyse;
+pub mod booth;
+pub mod cable;
 pub mod deck;
 pub mod decode;
 pub mod dsp;
 pub mod eq;
+pub mod grab;
+pub mod heard;
 pub mod mix;
+pub mod pads;
+pub mod rack;
+pub mod score;
+pub mod snippet;
 pub mod song;
 
 /// Every song is converted to this rate when it loads.

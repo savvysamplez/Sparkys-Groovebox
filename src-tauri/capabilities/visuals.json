@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "visuals",
+  "description": "What the visuals' window may do",
+  "windows": ["visuals"],
+  "permissions": ["core:default", "core:window:allow-set-fullscreen", "core:window:allow-close"]
+}

@@ -17,6 +17,11 @@ use serde::{de::DeserializeOwned, Serialize};
 const PLAYABLE: [&str; 9] = ["mp3", "m4a", "aac", "flac", "wav", "aif", "aiff", "ogg", "oga"];
 /// Music this player can't read. It's counted so the user is told, not left wondering.
 const NOT_PLAYABLE: [&str; 7] = ["wma", "opus", "ape", "wv", "m4p", "mpc", "dsf"];
+
+pub fn is_playable(path: &Path) -> bool {
+    path.extension().is_some_and(|e| PLAYABLE.iter().any(|p| e.eq_ignore_ascii_case(p)))
+}
+
 /// Give up on a song that has crashed the beat finder this many times.
 const TRIES: i64 = 4;
 
@@ -48,11 +53,13 @@ pub struct List {
     pub songs: Vec<i64>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Added {
     pub new: usize,
     pub already: usize,
     pub unsupported: usize,
+    /// Every song that was found there, new or not.
+    pub songs: Vec<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -193,6 +200,7 @@ impl Library {
                 added.new += back;
                 added.already += 1 - back;
             }
+            added.songs.push(work.prepare_cached("SELECT id FROM songs WHERE path = ?1")?.query_row([&file.path], |r| r.get(0))?);
         }
         work.commit()?;
         Ok(added)

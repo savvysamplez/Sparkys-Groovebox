@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { plural, type Song } from "./engine";
+import type { Song } from "./engine";
+import { Icon } from "./icons";
 
-export type MenuItem = { name: string; heading?: boolean; danger?: boolean; act?: () => void } | "line";
+/** `on` is for one that can be ticked, and `keys` says what else does the same. */
+export type MenuItem = { name: string; heading?: boolean; danger?: boolean; on?: boolean; keys?: string; act?: () => void } | "line";
 export type MenuAt = { x: number; y: number; items: MenuItem[] };
 
 /** The right-click menu. */
@@ -38,7 +40,7 @@ export function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
         const buttons = [...box.current!.querySelectorAll("button")];
         const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
         if (step) buttons.at((buttons.indexOf(document.activeElement as HTMLButtonElement) + step) % buttons.length)?.focus();
-        if (e.key === "Escape") onClose();
+        if (e.key === "Escape" || e.key === "F2") onClose();
         if (e.key !== "Enter" && e.key !== " ") e.preventDefault();
         e.stopPropagation();
       }}
@@ -49,8 +51,15 @@ export function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
         ) : item.heading ? (
           <small key={i}>{item.name}</small>
         ) : (
-          <button key={i} role="menuitem" className={item.danger ? "danger" : ""} onClick={() => (onClose(), item.act?.())}>
+          <button
+            key={i}
+            role={item.on === undefined ? "menuitem" : "menuitemcheckbox"}
+            aria-checked={item.on}
+            className={item.danger ? "danger" : ""}
+            onClick={() => (onClose(), item.act?.())}
+          >
             {item.name}
+            {item.keys && <kbd>{item.keys}</kbd>}
           </button>
         ),
       )}
@@ -138,10 +147,13 @@ export function FixBeat({ song, onFix, onClose }: { song: Song; onFix: (nudge: n
   );
 }
 
-export function NewList({ count, onName, onClose }: { count: number; onName: (name: string) => void; onClose: () => void }) {
+type NamingProps = { title: string; label: string; yes: string; text: (name: string) => string; onName: (name: string) => void; onClose: () => void };
+
+/** Asks for a name. */
+export function Naming({ title, label, yes, text, onName, onClose }: NamingProps) {
   const [name, setName] = useState("");
   return (
-    <Box title="New list" onClose={onClose}>
+    <Box title={title} onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -149,14 +161,118 @@ export function NewList({ count, onName, onClose }: { count: number; onName: (na
           onClose();
         }}
       >
-        <p>{plural(count, "song")} will go in it.</p>
-        <input className="naming" autoFocus maxLength={60} aria-label="Name of the list" placeholder="Name of the list" value={name} onChange={(e) => setName(e.target.value)} />
+        <p>{text(name.trim())}</p>
+        <input className="naming" autoFocus maxLength={60} aria-label={label} placeholder={label} value={name} onChange={(e) => setName(e.target.value)} />
         <div className="buttons">
           <button className="box" type="button" onClick={onClose}>
             Cancel
           </button>
           <button className="box" disabled={!name.trim()}>
-            Make list
+            {yes}
+          </button>
+        </div>
+      </form>
+    </Box>
+  );
+}
+
+const NEW = "\n";
+
+type SaveProps = {
+  title: string;
+  /** The one that's being changed, if it has been saved before. */
+  file: { name: string; category: string; by?: string } | null;
+  categories: string[];
+  suggested: string[];
+  /** Where the last category that was used is kept. */
+  remember: string;
+  /** Whether it asks who made it. */
+  signed?: boolean;
+  newName: () => string;
+  onSave: (name: string, category: string, by: string, replace: boolean) => Promise<void>;
+  onClose: () => void;
+};
+
+/** Names something the user has made, and chooses where it goes. */
+export function SaveBox({ title, file, categories, suggested, remember, signed, newName, onSave, onClose }: SaveProps) {
+  const all = [...new Set([...categories, ...suggested])].sort((a, b) => a.localeCompare(b));
+  const [name, setName] = useState(() => file?.name ?? newName());
+  const [category, setCategory] = useState(() => {
+    const last = file?.category || localStorage.getItem(remember) || "";
+    return all.includes(last) ? last : suggested[1];
+  });
+  const [own, setOwn] = useState("");
+  const [by, setBy] = useState(() => file?.by || localStorage.getItem("madeBy") || "");
+  const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
+  const place = (category === NEW ? own : category).trim();
+  const save = async (replace: boolean) => {
+    if (busy || !name.trim() || !place) return;
+    // A copy needs a name of its own.
+    const called = !replace && name.trim() === file?.name && place === file.category ? newName() : name.trim();
+    setBusy(true);
+    try {
+      await onSave(called, place, by, replace);
+      if (signed && by.trim() !== file?.by) localStorage.setItem("madeBy", by.trim());
+      localStorage.setItem(remember, place);
+      onClose();
+    } catch (e) {
+      setProblem(`${e}.`);
+      setBusy(false);
+    }
+  };
+  return (
+    <Box title={title} onClose={onClose}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save(file !== null);
+        }}
+      >
+        <label className="field">
+          Name
+          <span>
+            <input className="naming" autoFocus maxLength={60} value={name} onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} />
+            <button className="box" type="button" onClick={() => setName(newName())}>
+              <Icon name="dice" />
+              Another name
+            </button>
+          </span>
+        </label>
+        <label className="field">
+          Category
+          <select className="box" value={category} onChange={(e) => setCategory(e.target.value)}>
+            {all.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+            <option value={NEW}>New category…</option>
+          </select>
+        </label>
+        {category === NEW && (
+          <input className="naming" autoFocus maxLength={60} aria-label="Name of the new category" placeholder="Name of the new category" value={own} onChange={(e) => setOwn(e.target.value)} />
+        )}
+        {signed && (
+          <label className="field">
+            Made by
+            <input className="naming" maxLength={60} placeholder="Your name, to show on the screen (optional)" value={by} onChange={(e) => setBy(e.target.value)} />
+          </label>
+        )}
+        {problem && (
+          <p className="danger" role="alert">
+            {problem}
+          </p>
+        )}
+        <div className="buttons">
+          <button className="box" type="button" onClick={onClose}>
+            Cancel
+          </button>
+          {file && (
+            <button className="box" type="button" disabled={busy || !name.trim() || !place} onClick={() => save(false)}>
+              Save as a new one
+            </button>
+          )}
+          <button className="box main" disabled={busy || !name.trim() || !place}>
+            {file ? "Save changes" : "Save"}
           </button>
         </div>
       </form>

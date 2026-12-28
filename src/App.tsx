@@ -1,18 +1,36 @@
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Creator } from "./Creator";
 import { Decks } from "./Decks";
+import { SongDrag, zoneAt, Zones, type Grabbed, type Point, type Zone } from "./Drag";
 import {
   engine, plural,
-  type Everything, type List, type ListId, type Now, type Progress, type Song, type Sort, type Sound, type Switches, type View,
+  type Cable, type EffectsNow, type Everything, type Layout, type List, type ListId, type MyVisuals, type Now, type Outside, type Progress, type Site, type Song, type Sort, type Sound, type Switches, type View, type Watch,
 } from "./engine";
-import { Ask, FixBeat, Menu, NewList, type MenuAt, type MenuItem, type Question } from "./Popups";
+import { Ask, FixBeat, Menu, Naming, type MenuAt, type MenuItem, type Question } from "./Popups";
+import { areaOf, fold, isTaken, keepNamed, PLAIN, saveAs, settle, SUGGESTIONS, type Area, type Page, type SavedLayout } from "./layouts";
+import { Listening, Online } from "./Online";
+import { Options } from "./Options";
 import { Queue } from "./Queue";
+import { AreasContext, Folded } from "./Area";
+import { Bands } from "./Bands";
+import { Booth, useDj } from "./Booth";
+import { Edge, sizeOf } from "./Edge";
+import { Effects } from "./Effects";
+import { GRAB, GRID, Sampler, useWork } from "./Sampler";
 import { Side } from "./Side";
+import { isUsing, presetOf, STANDARD, standard, use } from "./shaping";
+import { whatsOn } from "./sites";
 import { Songs } from "./Songs";
+import { Studio, useGroove } from "./Studio";
 import { Top } from "./Top";
-import { Visuals } from "./Visuals";
+import { Turntables } from "./Turntables";
+import type { Source } from "./show";
+import { isPicture } from "./pictures";
+import type { FromVisuals, Showing } from "./VisualsWindow";
 
 const collator = new Intl.Collator("en-GB", { sensitivity: "base", numeric: true });
 /** Lower case with no accents, so "beyonce" finds "Beyoncé". */
@@ -46,22 +64,43 @@ function Player({ start }: { start: Everything }) {
   const [songs, setSongs] = useState(() => new Map(start.songs.map((s) => [s.id, s])));
   const [lists, setLists] = useState(start.lists);
   const [now, setNow] = useState<Now>(start.now);
+  const [outside, setOutside] = useState(start.outside);
+  const [cable, setCable] = useState(start.cable);
+  const [effects, setEffects] = useState(start.effects);
+  /** What's playing isn't the Groovebox's to change. */
+  const notOurs = outside.on && !cable.on;
+  /** What's showing in place of the songs. */
+  const [page, setPage] = useState<Page>(null);
+  /** The area that takes up all of the window, below the buttons at the top. */
+  const [wantsBig, setBig] = useState<Area | null>(null);
+  /** The area that was touched last. */
+  const [touched, setTouched] = useState<Area>("decks");
+  const goTo = useCallback((page: Page) => {
+    setPage(page);
+    setBig((big) => (big === areaOf(page) ? big : null));
+  }, []);
+  /** Goes there to work in it, so the keys go along. */
+  const openPage = (page: Page) => (goTo(page), setTouched(areaOf(page)));
   const [switches, setSwitches] = useState(start.switches);
   const [sound, setSound] = useState(start.sound);
   const [view, setView] = useState<View>(start.view ?? { list: null, source: null, sort: null });
   const [progress, setProgress] = useState<Progress>(start.progress);
   const [finding, setFinding] = useState<number | null>(null);
-  const [position, setPosition] = useState(0);
+  /** Where the music has got to, on the timeline with this number. */
+  const [{ seconds: position, number: placed }, setPosition] = useState({ seconds: 0, number: -1 });
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
   const [fixing, setFixing] = useState<number | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
-  const [dropping, setDropping] = useState(false);
-  const [watching, setWatching] = useState(false);
-  /** The user's own Milkdrop files. They're looked for each time the visuals open. */
-  const [visuals, setVisuals] = useState<string[]>([]);
+  /** Files are being dragged in from outside, and where they are if they could be songs. */
+  const [dropping, setDropping] = useState<{ at: Point | null } | null>(null);
+  const [grabbed, setGrabbed] = useState<Grabbed | null>(null);
+  /** Whether a visual is being made, which covers the player. */
+  const [making, setMaking] = useState(false);
+  /** The user's own visuals. They're looked for each time the visuals open. */
+  const [visuals, setVisuals] = useState<MyVisuals>({ added: [], made: [] });
 
   const say = useCallback((text: string) => {
     const id = Date.now() + Math.random();
@@ -71,6 +110,17 @@ function Player({ start }: { start: Everything }) {
   /** Runs something in the engine, and says so if it goes wrong. */
   const attempt = useCallback(<T,>(work: Promise<T>) => void work.catch((e) => say(String(e))), [say]);
 
+  const working = useWork(say, setQuestion, (grabbed) => {
+    goTo("sampler");
+    if (grabbed) setTouched("decks"); // so the space bar stops the tune it came from
+  });
+
+  const groove = useGroove(say, setQuestion);
+
+  const dj = useDj(now);
+  /** The DJ decks are what's showing at the top. */
+  const inBooth = dj.on && !outside.on;
+
   // ---- News from the engine ----
 
   const reload = useCallback(() => {
@@ -79,6 +129,9 @@ function Player({ start }: { start: Everything }) {
         setSongs(new Map(all.songs.map((s) => [s.id, s])));
         setLists(all.lists);
         setProgress(all.progress);
+        setOutside(all.outside);
+        setCable(all.cable);
+        setEffects(all.effects);
       }),
     );
   }, [attempt]);
@@ -87,6 +140,9 @@ function Player({ start }: { start: Everything }) {
     let heard = false;
     const stops = [
       listen<Now>("now", (e) => ((heard = true), setNow(e.payload))),
+      listen<Outside>("outside", (e) => setOutside(e.payload)),
+      listen<Cable>("cable", (e) => setCable(e.payload)),
+      listen<EffectsNow>("effects", (e) => setEffects(e.payload)),
       listen<Song[]>("songs", (e) =>
         setSongs((old) => {
           const songs = new Map(old);
@@ -109,12 +165,12 @@ function Player({ start }: { start: Everything }) {
     return () => stops.forEach((stop) => stop.then((off) => off()));
   }, [reload, say, attempt]);
 
-  const showing = useRef(now.number);
-  showing.current = now.number;
+  const onNow = useRef(now.number);
+  onNow.current = now.number;
   useEffect(() => {
     const timer = setInterval(() => {
       if (document.hidden) return;
-      engine.position().then(([number, seconds]) => number === showing.current && setPosition(seconds), () => {});
+      engine.position().then(([number, seconds]) => number === onNow.current && setPosition((old) => (old.number === number && old.seconds === seconds ? old : { seconds, number })), () => {});
     }, 150);
     return () => clearInterval(timer);
   }, []);
@@ -171,22 +227,37 @@ function Player({ start }: { start: Everything }) {
     void engine.press({ do: "play", song });
   };
   const toggle = useCallback(() => {
+    if (outside.on) {
+      if (outside.canToggle) void engine.outside("toggle");
+      return;
+    }
     if (!now.current && now.queue.length === 0) playFromHere();
     void engine.press({ do: "toggle" });
-  }, [now.current, now.queue.length, playFromHere]);
+  }, [now.current, now.queue.length, playFromHere, outside.on, outside.canToggle]);
   const queueSongs = (ids: number[], next = false) => void engine.press({ do: "queue", songs: ids, next });
+  const dropSongs = (zone: Zone, ids: number[]) => {
+    if (ids.length === 0) return;
+    if (inBooth && zone !== "queue") void engine.booth({ do: "load", side: zone === "now" ? 0 : 1, song: ids[0] });
+    else if (zone === "now") {
+      play(ids[0]);
+      if (ids.length > 1) queueSongs(ids.slice(1), true);
+    } else queueSongs(ids, zone === "next");
+  };
+  const latestDrop = useRef(dropSongs);
+  latestDrop.current = dropSongs;
 
   const add = useCallback(
-    (paths: string[]) => {
+    (paths: string[], zone: Zone | null = null) => {
       if (paths.length === 0) return;
       attempt(
         engine.addSongs(paths).then((added) => {
+          if (zone) latestDrop.current(zone, added.songs);
           const parts = [];
           if (added.new > 0) parts.push(`Added ${plural(added.new, "song")}.`);
-          else if (added.already > 0) parts.push("Those songs are already here.");
+          else if (added.already > 0) zone || parts.push("Those songs are already here.");
           else if (added.unsupported === 0) parts.push("No songs were found there.");
           if (added.unsupported > 0) parts.push(`${plural(added.unsupported, "file")} can’t be played here, such as WMA or Opus.`);
-          say(parts.join(" "));
+          if (parts.length > 0) say(parts.join(" "));
         }),
       );
     },
@@ -194,41 +265,110 @@ function Player({ start }: { start: Everything }) {
   );
   const addFolder = () => attempt(open({ directory: true, multiple: true, title: "Add folders of songs" }).then((found) => add(found ?? [])));
 
-  const watch = useCallback(() => {
+  const openVisuals = useCallback(() => attempt(engine.openVisuals()), [attempt]);
+  const make = useCallback(() => {
     attempt(engine.visuals().then(setVisuals));
-    setWatching(true);
+    setMaking(true);
   }, [attempt]);
+  const categories = useMemo(() => [...new Set(visuals.made.map((m) => m.category).filter(Boolean))], [visuals]);
+  // A category that has gone isn't worth sticking to.
+  const watch: Watch = view.visuals?.startsWith("in:") && !categories.includes(view.visuals.slice(3)) ? "all" : (view.visuals ?? "all");
+  const [mine, source] = useMemo((): [string[], Source] => {
+    const inside = watch.startsWith("in:") ? watch.slice(3) : null;
+    const made = visuals.made.filter((m) => inside === null || m.category === inside).map((m) => m.path);
+    return inside === null ? [[...made, ...visuals.added], watch as Source] : [made, "mine"];
+  }, [visuals, watch]);
+  const choices = useMemo(() => {
+    const count = visuals.made.length + visuals.added.length;
+    if (count === 0) return [];
+    const named = (value: Watch, name: string, count: number) => ({ value, name: `${name} (${count.toLocaleString("en-GB")})` });
+    return [
+      { value: "all" as Watch, name: "All visuals" },
+      named("mine", "My visuals", count),
+      ...categories.map((c) => named(`in:${c}`, c, visuals.made.filter((m) => m.category === c).length)),
+      { value: "builtIn" as Watch, name: "Built-in visuals" },
+    ];
+  }, [visuals, categories]);
   const addVisuals = useCallback(
     (paths: string[]) => {
       if (paths.length === 0) return;
       attempt(
         engine.visuals(paths).then((all) => {
-          const count = all.length - visuals.length;
+          const count = all.added.length - visuals.added.length;
           if (count > 0) {
             say(`Added ${plural(count, "visual")}.`);
             change({ visuals: "mine" });
           } else {
-            say(all.length > 0 ? "No new Milkdrop files were found there." : "No Milkdrop files (.milk) were found there.");
+            say(all.added.length > 0 ? "No new Milkdrop files were found there." : "No Milkdrop files (.milk) were found there.");
           }
           setVisuals(all);
-          if (all.length > 0) setWatching(true);
+          if (all.added.length > 0) openVisuals();
         }),
       );
     },
-    [attempt, change, say, visuals.length],
+    [attempt, change, say, openVisuals, visuals.added.length],
   );
 
   useEffect(() => {
     const stop = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (payload.type === "enter") setDropping(payload.paths.length > 0);
-      if (payload.type === "leave" || payload.type === "drop") setDropping(false);
-      if (payload.type === "drop") {
-        const milk = watching || (payload.paths.length > 0 && payload.paths.every((p) => /\.milk$/i.test(p)));
-        (milk ? addVisuals : add)(payload.paths);
+      const scale = window.devicePixelRatio || 1;
+      const at = payload.type === "leave" ? null : { x: payload.position.x / scale, y: payload.position.y / scale };
+      if (payload.type === "enter") {
+        const songs = !making && !payload.paths.some((p) => /\.milk$/i.test(p));
+        setDropping(payload.paths.length > 0 ? { at: songs ? at : null } : null);
+      }
+      if (payload.type === "over") setDropping((old) => old && { at: old.at && at });
+      if (payload.type === "leave" || payload.type === "drop") setDropping(null);
+      // One picture is for the visual that's being made, which looks out for it itself.
+      if (payload.type === "drop" && !(making && payload.paths.some(isPicture))) {
+        const milk = payload.paths.length > 0 && payload.paths.every((p) => /\.milk$/i.test(p));
+        if (milk) addVisuals(payload.paths);
+        else add(payload.paths, making || !at ? null : zoneAt(at, false));
       }
     });
     return () => void stop.then((off) => off());
-  }, [add, addVisuals, watching]);
+  }, [add, addVisuals, making]);
+
+  // ---- The visuals' own window ----
+
+  const showing = useMemo((): Showing => ({ mine, source, watch, choices, canForget: visuals.added.length > 0, names: view.names ?? true }), [mine, source, watch, choices, visuals, view.names]);
+  useEffect(() => void emitTo("visuals", "visuals-showing", showing), [showing]);
+  const fromVisuals = useRef<(ask: FromVisuals) => void>(() => {});
+  fromVisuals.current = (ask) => {
+    const forward = () => attempt(getCurrentWindow().unminimize().then(() => getCurrentWindow().setFocus()));
+    if (ask.do === "ready") {
+      void emitTo("visuals", "now", now);
+      void emitTo("visuals", "outside", outside);
+      // There may be new ones since last time. Setting them sends them on.
+      attempt(engine.visuals().then(setVisuals));
+    } else if (ask.do === "watch") change({ visuals: ask.watch });
+    else if (ask.do === "names") change({ names: ask.on });
+    else if (ask.do === "add") addVisuals(ask.paths);
+    else if (ask.do === "toggle") toggle();
+    else if (ask.do === "say") say(ask.text);
+    else if (ask.do === "make") {
+      forward();
+      make();
+    } else if (ask.do === "choose") {
+      forward();
+      attempt(open({ directory: true, multiple: true, title: "Add folders of Milkdrop files" }).then((found) => addVisuals(found ?? [])));
+    } else if (ask.do === "forget") {
+      attempt(engine.forgetVisuals().then(() => setVisuals((all) => ({ ...all, added: [] }))));
+      change({ visuals: "all" });
+      say("The files you added were taken off the list. They’re still on your PC.");
+    }
+  };
+  // The maths window goes with the creator. One that was still opening when the creator closed
+  // missed that, so it's told when it asks.
+  useEffect(() => {
+    if (making) return;
+    const stop = listen("maths-ask", () => void emitTo("maths", "maths-over"));
+    return () => void stop.then((off) => off());
+  }, [making]);
+  useEffect(() => {
+    const stop = listen<FromVisuals>("visuals-ask", (e) => fromVisuals.current(e.payload));
+    return () => void stop.then((off) => off());
+  }, []);
 
   const changeSwitches = (switches: Switches) => {
     setSwitches(switches);
@@ -252,10 +392,20 @@ function Player({ start }: { start: Everything }) {
   const newList = (name: string, songs: number[] = []) =>
     attempt(engine.changeList({ do: "new", name, songs }).then((lists) => (setLists(lists), songs.length === 0 && show(lists[lists.length - 1].id))));
   const show = (list: ListId) => {
+    openPage(null);
     change({ list });
     setSearch("");
     setSelected(new Set());
   };
+  const openSite = (site: Site, browser: boolean) => attempt(engine.openOnline(site, browser));
+  const forgetSites = () =>
+    setQuestion({
+      title: "Sign out of all sites?",
+      text: "Every site you opened here will forget you on this PC. Your accounts aren’t changed, and neither is your web browser.",
+      yes: "Sign out",
+      act: () => attempt(engine.forgetOnline().then(() => say("Signed out of all sites."))),
+    });
+
   const deleteList = (list: List) =>
     setQuestion({
       title: `Delete ${list.name}?`,
@@ -285,11 +435,12 @@ function Player({ start }: { start: Everything }) {
     });
   };
 
+  const loadItems = (song: number): MenuItem[] => ([0, 1] as const).map((side) => ({ name: `Load on deck ${side + 1}`, act: () => void engine.booth({ do: "load", side, song }) }));
   const songMenu = (e: MouseEvent, song: Song) => {
     e.preventDefault();
     const ids = selected.has(song.id) ? shown.filter((s) => selected.has(s.id)).map((s) => s.id) : [song.id];
     const items: MenuItem[] = [
-      { name: "Play now", act: () => play(song.id) },
+      ...(inBooth ? loadItems(song.id) : [{ name: "Play now", act: () => play(song.id) }]),
       { name: "Play next", act: () => queueSongs(ids, true) },
       { name: "Add to queue", act: () => queueSongs(ids) },
       "line",
@@ -307,50 +458,197 @@ function Player({ start }: { start: Everything }) {
   /** The songs that a new list is being named for. */
   const [listFor, setListFor] = useState<number[] | null>(null);
 
+  // ---- The areas of the window ----
+
+  const layout = view.layout ?? PLAIN;
+  const spinning = !!view.turntables && !outside.on && !dj.on;
+  const { big, active } = settle(touched, { page, turntables: spinning, folded: layout.folded, big: wantsBig, dj: inBooth });
+  const space = making ? "tune" : active === "sampler" && working.work ? "sample" : active === "studio" && groove.groove.clips.length > 0 ? "groove" : inBooth ? "deck" : "tune";
+  const changeLayout = (part: Partial<Layout>) => change({ layout: { ...layout, ...part } });
+  const areas = {
+    active, big, space,
+    sizes: layout.sizes,
+    onBig: (area: Area | null) => (setBig(area), area && setTouched(area)),
+    onFold: (panel: "left" | "right") => changeLayout({ folded: fold(layout.folded, panel) }),
+    onSizes: (sizes: Layout["sizes"]) => changeLayout({ sizes }),
+  } as const;
+  const applyLayout = ({ page, turntables, big, folded }: SavedLayout, sizes: Layout["sizes"]) => {
+    goTo(page);
+    setBig(big ?? null);
+    setTouched(big ?? areaOf(page));
+    change({ layout: { folded, sizes }, ...(turntables !== undefined && { turntables }) });
+  };
+  const [namingLayout, setNamingLayout] = useState(false);
+  const showLayouts = (e: MouseEvent<HTMLElement>) => {
+    const { left, bottom } = e.currentTarget.getBoundingClientRect();
+    const [at, mine] = [{ x: left, y: bottom + 4 }, view.layouts ?? []];
+    setMenu({
+      ...at,
+      items: [
+        { name: "Suggested layouts", heading: true },
+        ...SUGGESTIONS.map((s) => ({ name: s.name, act: () => applyLayout(s, { ...layout.sizes, ...s.sizes }) })),
+        { name: "My layouts", heading: true },
+        ...mine.map((l) => ({ name: l.name, act: () => applyLayout(l, l.sizes) })),
+        { name: "Save this layout…", act: () => setNamingLayout(true) },
+        ...(mine.length > 0
+          ? [{
+              name: "Delete one of mine…",
+              act: () => setMenu({ ...at, items: [{ name: "Delete which one?", heading: true }, ...mine.map((l) => ({ name: l.name, danger: true, act: () => change({ layouts: mine.filter((m) => m !== l) }) }))] }),
+            }]
+          : []),
+        "line",
+        { name: "Show the library", on: !layout.folded.includes("left"), act: () => areas.onFold("left") },
+        { name: "Show the queue", on: !layout.folded.includes("right"), act: () => areas.onFold("right") },
+        "line",
+        { name: "Back to normal", act: () => (setBig(null), change({ layout: PLAIN })) },
+      ],
+    });
+  };
+  /** Whether the setting being named is for the eighteen bands or the five. */
+  const [namingPreset, setNamingPreset] = useState<boolean | null>(null);
+  const showPresets = (e: MouseEvent<HTMLElement>, many = sound.many) => {
+    const { left, bottom } = e.currentTarget.getBoundingClientRect();
+    const [at, mine] = [{ x: left, y: bottom + 4 }, view.presets ?? []];
+    setMenu({
+      ...at,
+      items: [
+        { name: "Standard", heading: true },
+        ...STANDARD.map(({ name, gains }) => ({ name, gains: standard(gains, many) })).map(({ name, gains }) => ({ name, on: isUsing(sound, gains), act: () => changeSound(use(sound, gains)) })),
+        { name: "Mine", heading: true },
+        ...mine.map((p) => ({ name: p.name, on: isUsing(sound, p), act: () => changeSound(use(sound, p)) })),
+        { name: "Save this one…", act: () => setNamingPreset(many) },
+        ...(mine.length > 0
+          ? [{
+              name: "Delete one of mine…",
+              act: () => setMenu({ ...at, items: [{ name: "Delete which one?", heading: true }, ...mine.map((p) => ({ name: p.name, danger: true, act: () => change({ presets: mine.filter((m) => m !== p) }) }))] }),
+            }]
+          : []),
+      ],
+    });
+  };
+  const [namingRack, setNamingRack] = useState(false);
+  const showRacks = (e: MouseEvent<HTMLElement>) => {
+    const { left, bottom } = e.currentTarget.getBoundingClientRect();
+    const [at, mine] = [{ x: left, y: bottom + 4 }, effects.saved];
+    setMenu({
+      ...at,
+      items: [
+        { name: "Saved effects", heading: true },
+        ...mine.map((name) => ({ name, act: () => void engine.effects({ do: "use", name }) })),
+        ...(effects.plugins.length > 0 || mine.length === 0 ? [{ name: "Save these ones…", act: () => (effects.plugins.length > 0 ? setNamingRack(true) : say("Add a plugin first, and then you can save it.")) }] : []),
+        ...(mine.length > 0
+          ? [{
+              name: "Delete one of mine…",
+              act: () => setMenu({ ...at, items: [{ name: "Delete which one?", heading: true }, ...mine.map((name) => ({ name, danger: true, act: () => void engine.effects({ do: "forget", name }) }))] }),
+            }]
+          : []),
+      ],
+    });
+  };
+  useEffect(() => {
+    const touch = (e: Event) => {
+      const area = (e.target as Element).closest?.<HTMLElement>("[data-area]")?.dataset.area;
+      if (area) setTouched(area as Area);
+    };
+    window.addEventListener("pointerdown", touch, true);
+    window.addEventListener("focusin", touch);
+    return () => {
+      window.removeEventListener("pointerdown", touch, true);
+      window.removeEventListener("focusin", touch);
+    };
+  }, []);
+  useEffect(() => {
+    if (wantsBig && !big) setBig(null); // or it would fill the window again when it came back
+    if (!big) return;
+    // This comes before the others, while what they'd close is still there to be seen.
+    const listen = (e: KeyboardEvent) => {
+      const searching = e.target instanceof HTMLInputElement && e.target.type === "search" && e.target.value;
+      if (e.key === "Escape" && !searching && !document.querySelector("dialog[open], .menu, .carried, .carrying, .moving, li.drag, .arm:active, .divider:active, .player[inert]")) setBig(null);
+    };
+    window.addEventListener("keydown", listen, true);
+    return () => window.removeEventListener("keydown", listen, true);
+  }, [big, wantsBig]);
+
   // ---- Keys that work anywhere in the window ----
 
+  /** The focus was moved with the Tab key, so the space bar presses what it's on. */
+  const tabbing = useRef(false);
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       const on = e.target as HTMLElement;
+      if (e.key === "Tab") tabbing.current = true;
       if (e.key === "f" && e.ctrlKey) {
         e.preventDefault();
         document.getElementById("search")?.focus();
-      } else if (e.key === " " && !on.closest("input, button, select, dialog")) {
+      } else if (e.key === " " && !on.closest("input:not([type=range]), textarea, select, dialog") && !(on.closest("button:not([role=slider])") && (tabbing.current || making))) {
+        // A button that was clicked keeps the focus, but the space bar isn't for pressing it again.
         e.preventDefault();
-        toggle();
+        if (e.repeat) return;
+        if (space === "sample") working.playKey.current?.();
+        else if (space === "groove") groove.playKey.current?.();
+        else if (space === "deck") dj.play(dj.last);
+        else toggle();
+      } else if (/^(Digit|Numpad)[1-8]$/.test(e.code) && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !making && !on.closest("input:not([type=range]), textarea, select, dialog")) {
+        void engine.pressPad(Number(e.code.at(-1)));
       }
     };
-    const noMenu = (e: Event) => !(e.target as HTMLElement).closest("input:not([type=range])") && e.preventDefault();
+    const noMenu = (e: Event) => !(e.target as HTMLElement).closest("input:not([type=range]), textarea, pre") && e.preventDefault();
+    const mouse = () => void (tabbing.current = false);
     window.addEventListener("keydown", keys);
+    window.addEventListener("pointerdown", mouse, true);
     window.addEventListener("contextmenu", noMenu);
     return () => {
       window.removeEventListener("keydown", keys);
+      window.removeEventListener("pointerdown", mouse, true);
       window.removeEventListener("contextmenu", noMenu);
     };
-  }, [toggle]);
+  }, [toggle, making, space, dj.last]);
 
+  const canPlay = outside.on ? outside.canToggle : !!now.current || now.queue.length > 0 || inView.length > 0;
   const nameOf = (list: ListId) => (list === null ? "All songs" : (lists.find((l) => l.id === list)?.name ?? "All songs"));
   const played = useMemo(() => new Set(now.played), [now.played]);
   const fixed = fixing !== null && songs.get(fixing);
+  const tables = page === "sampler" ? "samplerTurntables" : "turntables";
 
   return (
-    <>
-      <div className="player" inert={watching}>
+    <AreasContext.Provider value={areas}>
+      <div className={big ? "player filled" : "player"} inert={making}>
         <Top
           now={now}
+          outside={outside}
+          notOurs={notOurs}
           mixing={!!now.mix && position >= now.mix.mixStart}
-          canPlay={!!now.current || now.queue.length > 0 || inView.length > 0}
+          canPlay={canPlay}
           sound={sound}
           onSound={changeSound}
           onToggle={toggle}
-          onVisuals={watch}
+          turntables={!!view.turntables}
+          onTurntables={() => change({ turntables: !view.turntables })}
+          options={page === "options"}
+          onOptions={() => goTo(page === "options" ? null : "options")}
+          onLayouts={showLayouts}
+          onVisuals={openVisuals}
+          onMake={make}
+          onGrab={() => working.grab(view.grab ?? GRAB)}
+          dj={dj.on}
+          onDj={dj.turnOn}
         />
-        <Decks now={now} position={position} waiting={[now.current, now.next].some((s) => s && !songs.get(s.id)?.checked)} />
-        <main>
-          <Side
+        {outside.on ? (
+          <Listening outside={outside} onStop={() => engine.outside("stop")} />
+        ) : now.hands ? (
+          <Booth now={now} dj={dj} songs={songs} />
+        ) : (
+          <Decks now={now} position={position} waiting={[now.current, now.next].some((s) => s && !songs.get(s.id)?.checked)} />
+        )}
+        <main className={big ? "whole" : undefined} style={sizeOf(layout.sizes, "left", "right")}>
+          {layout.folded.includes("left") ? <Folded panel="left" name="library" /> : <Edge name="Width of the library" which="left" holder="main" area=".left" />}
+          {layout.folded.includes("right") ? <Folded panel="right" name="queue" /> : <Edge name="Width of the queue" which="right" holder="main" area=".end" />}
+          {!layout.folded.includes("left") && <Side
             songCount={songs.size}
             lists={lists}
-            showing={view.list}
+            showing={page ?? view.list}
+            listening={notOurs}
+            onPage={openPage}
             sound={sound}
             onShow={show}
             onNewList={newList}
@@ -369,29 +667,62 @@ function Player({ start }: { start: Everything }) {
             }}
             onAddFolder={addFolder}
             onSound={changeSound}
-          />
-          <Songs
-            title={nameOf(view.list)}
-            songs={shown}
-            listKey={String(view.list)}
-            search={search}
-            sort={view.sort}
-            playing={now.current?.id ?? null}
-            next={now.next?.id ?? null}
-            finding={finding}
-            played={played}
-            selected={selected}
-            libraryEmpty={songs.size === 0}
-            onSearch={setSearch}
-            onSort={(sort) => change({ sort })}
-            onSelect={setSelected}
-            onPlay={play}
-            onQueue={queueSongs}
-            onDelete={removeSelected}
-            onMenu={songMenu}
-            onAddFolder={addFolder}
-          />
-          <Queue
+            onPresets={showPresets}
+          />}
+          {page === "online" ? (
+            <Online
+              outside={outside}
+              mine={view.sites ?? []}
+              onMine={(sites) => change({ sites })}
+              onOpen={openSite}
+              onListen={(on) => void engine.outside(on ? "listen" : "stop")}
+              onForget={forgetSites}
+            />
+          ) : (
+            <div className="middle" style={sizeOf(layout.sizes, tables)}>
+              {spinning && <Turntables arm={view.arm ?? true} now={now} position={position} stale={placed !== now.number} />}
+              {spinning && <Edge name="Height of the turntables" which={tables} holder=".middle" area=".turntables" />}
+              {page === "options" ? (
+                <Options view={view} cable={cable} attempt={attempt} onChange={change} onClose={() => goTo(null)} />
+              ) : page === "bands" ? (
+                <Bands off={notOurs} sound={sound} onSound={changeSound} onPresets={(e) => showPresets(e, true)} reach={view.reach ?? "near"} onReach={(reach) => change({ reach })} onClose={() => goTo(null)} />
+              ) : page === "effects" ? (
+                <Effects off={notOurs} effects={effects} order={view.plugins ?? { by: "type", flipped: false }} onOrder={(plugins) => change({ plugins })} onRacks={showRacks} onClose={() => goTo(null)} />
+              ) : page === "studio" ? (
+                <Studio making={groove} grid={view.snap ?? "beats"} onGrid={(snap) => change({ snap })} onEdit={working.open} onMenu={setMenu} onAsk={setQuestion} say={say} />
+              ) : page === "sampler" ? (
+                <Sampler working={working} grid={view.grid ?? GRID} onGrid={(grid) => change({ grid })} grab={view.grab ?? GRAB} onGrab={(grab) => change({ grab })} onMenu={setMenu} onAsk={setQuestion} say={say} />
+              ) : (
+                <Songs
+                  title={nameOf(view.list)}
+                  songs={shown}
+                  listKey={String(view.list)}
+                  search={search}
+                  sort={view.sort}
+                  playing={(now.hands ? now.hands.decks[0] : now.current)?.id ?? null}
+                  next={(now.hands ? now.hands.decks[1] : now.next)?.id ?? null}
+                  dj={!!now.hands}
+                  finding={finding}
+                  played={played}
+                  selected={selected}
+                  libraryEmpty={songs.size === 0}
+                  onSearch={setSearch}
+                  onSort={(sort) => change({ sort })}
+                  onSelect={setSelected}
+                  onPlay={play}
+                  onQueue={queueSongs}
+                  onDelete={removeSelected}
+                  onMenu={songMenu}
+                  onGrab={(e, song) => {
+                    const ids = selected.has(song.id) ? shown.filter((s) => selected.has(s.id)).map((s) => s.id) : [song.id];
+                    setGrabbed({ x: e.clientX, y: e.clientY, songs: ids, name: ids.length > 1 ? plural(ids.length, "song") : song.title });
+                  }}
+                  onAddFolder={addFolder}
+                />
+              )}
+            </div>
+          )}
+          {!layout.folded.includes("right") && <Queue
             now={now}
             songs={songs}
             switches={switches}
@@ -404,6 +735,7 @@ function Player({ start }: { start: Everything }) {
                 x: e.clientX,
                 y: e.clientY,
                 items: [
+                  ...(inBooth ? loadItems(queued.id) : []),
                   { name: "Play next", act: () => engine.press({ do: "move", entry: queued.entry, to: 0 }) },
                   { name: "Remove", act: () => engine.press({ do: "unqueue", entry: queued.entry }) },
                   "line",
@@ -411,37 +743,68 @@ function Player({ start }: { start: Everything }) {
                 ],
               });
             }}
-          />
+          />}
         </main>
       </div>
-      {watching && (
-        <Visuals
-          now={now}
-          mine={visuals}
-          source={view.visuals ?? "all"}
-          onSource={(visuals) => change({ visuals })}
-          onAdd={() => attempt(open({ directory: true, multiple: true, title: "Add folders of Milkdrop files" }).then((found) => addVisuals(found ?? [])))}
-          onForget={() => {
-            attempt(engine.forgetVisuals().then(() => setVisuals([])));
-            change({ visuals: "all" });
-            say("Your visuals were taken off the list. The files are still on your PC.");
-          }}
-          onClose={() => setWatching(false)}
+      {making && (
+        <Creator
+          now={whatsOn(now, outside)}
+          made={visuals.made}
+          canPlay={canPlay}
+          onToggle={toggle}
+          onChanged={() => engine.visuals().then((all) => (setVisuals(all), all.made))}
+          onMenu={setMenu}
+          onAsk={setQuestion}
+          onClose={() => setMaking(false)}
           say={say}
         />
       )}
       {menu && <Menu menu={menu} onClose={() => setMenu(null)} />}
       {question && <Ask question={question} onClose={() => setQuestion(null)} />}
-      {listFor && <NewList count={listFor.length} onClose={() => setListFor(null)} onName={(name) => newList(name, listFor)} />}
+      {listFor && <Naming title="New list" label="Name of the list" yes="Make list" text={() => `${plural(listFor.length, "song")} will go in it.`} onClose={() => setListFor(null)} onName={(name) => newList(name, listFor)} />}
+      {namingLayout && (
+        <Naming
+          title="Save this layout"
+          label="Name of the layout"
+          yes="Save"
+          text={(name) => (isTaken(name, view.layouts ?? []) ? "You have one with that name, and this will take its place." : "It keeps which areas are showing, and how big they are.")}
+          onClose={() => setNamingLayout(false)}
+          onName={(name) => change({ layouts: keepNamed(view.layouts ?? [], saveAs(name, { page, turntables: !!view.turntables, folded: layout.folded, big }, layout.sizes)) })}
+        />
+      )}
+      {namingPreset !== null && (
+        <Naming
+          title="Save this setting"
+          label="Name of the setting"
+          yes="Save"
+          text={(name) => (isTaken(name, view.presets ?? []) ? "You have one with that name, and this will take its place." : `It keeps where the ${namingPreset ? 18 : 5} sliders are.`)}
+          onClose={() => setNamingPreset(null)}
+          onName={(name) => change({ presets: keepNamed(view.presets ?? [], presetOf(name, { ...sound, many: namingPreset })) })}
+        />
+      )}
+      {namingRack && (
+        <Naming
+          title="Save these effects"
+          label="Name"
+          yes="Save"
+          text={(name) => (isTaken(name, effects.saved.map((name) => ({ name }))) ? "You have some with that name, and these will take their place." : "It keeps which plugins are in use, their order, and all their settings.")}
+          onClose={() => setNamingRack(false)}
+          onName={(name) => void engine.effects({ do: "save", name })}
+        />
+      )}
       {fixed && (
         <FixBeat song={fixed} onClose={() => setFixing(null)} onFix={(nudge, barShift) => attempt(engine.fixBeat(fixed.id, nudge, barShift))} />
       )}
-      {dropping && <div className="dropping">{watching ? "Drop to add these visuals" : "Drop to add these"}</div>}
+      {grabbed && <SongDrag grabbed={grabbed} onDrop={dropSongs} onEnd={() => setGrabbed(null)} />}
+      {dropping && (
+        <div className="dropping" style={dropping.at ? { top: document.querySelector(".decks")!.getBoundingClientRect().bottom + 10 } : undefined}>{dropping.at ? "Drop here to add these to your songs" : "Drop to add these"}</div>
+      )}
+      {dropping?.at && <Zones at={dropping.at} withQueue={false} />}
       <div className="notices" role="status">
         {notices.map((n) => (
           <p key={n.id}>{n.text}</p>
         ))}
       </div>
-    </>
+    </AreasContext.Provider>
   );
 }

@@ -1,28 +1,38 @@
 import { useState, type MouseEvent } from "react";
-import { type List, type ListId, type Sound } from "./engine";
+import type { List, ListId, Sound } from "./engine";
+import type { Page } from "./layouts";
+import { Fold, useArea } from "./Area";
+import { Equaliser } from "./Bands";
 import { Icon } from "./icons";
 
 type Props = {
   songCount: number;
   lists: List[];
-  showing: ListId;
+  showing: ListId | Page;
+  /** The equaliser only works on the player's own songs. */
+  listening: boolean;
   sound: Sound;
   onShow: (list: ListId) => void;
+  onPage: (page: Page) => void;
   onNewList: (name: string) => void;
   onRename: (list: number, name: string) => void;
   onMenu: (e: MouseEvent, list: List, rename: () => void) => void;
   onAddFolder: () => void;
   onSound: (sound: Sound) => void;
+  onPresets: (e: MouseEvent<HTMLElement>) => void;
 };
 
-export function Side({ songCount, lists, showing, sound, onShow, onNewList, onRename, onMenu, onAddFolder, onSound }: Props) {
+const PAGES = [["online", "Online"], ["sampler", "Sampler"], ["studio", "Studio"], ["effects", "Effects"]] as const;
+
+export function Side({ songCount, lists, showing, listening, sound, onShow, onPage, onNewList, onRename, onMenu, onAddFolder, onSound, onPresets }: Props) {
   /** The list whose name is being typed, or "new". */
   const [naming, setNaming] = useState<number | "new" | null>(null);
   return (
     <aside className="left">
-      <section className="library">
+      <section {...useArea("lists", "library")}>
         <div className="heading">
           <h2>Library</h2>
+          <Fold panel="left" name="library" />
         </div>
         <nav aria-label="Library">
           <button aria-current={showing === null ? "page" : undefined} onClick={() => onShow(null)}>
@@ -30,6 +40,12 @@ export function Side({ songCount, lists, showing, sound, onShow, onNewList, onRe
             <span className="name">All songs</span>
             <small>{songCount.toLocaleString("en-GB")}</small>
           </button>
+          {PAGES.map(([page, name]) => (
+            <button key={page} aria-current={showing === page ? "page" : undefined} onClick={() => onPage(page)}>
+              <Icon name={page} />
+              <span className="name">{name}</span>
+            </button>
+          ))}
           {lists.map((list) =>
             naming === list.id ? (
               <NameBox key={list.id} start={list.name} onDone={(name) => (setNaming(null), name && onRename(list.id, name))} />
@@ -61,7 +77,7 @@ export function Side({ songCount, lists, showing, sound, onShow, onNewList, onRe
         </button>
         <p className="hint muted">Or drop folders anywhere</p>
       </section>
-      <Equaliser sound={sound} onSound={onSound} />
+      <Equaliser off={listening} sound={sound} onSound={onSound} onPresets={onPresets} onMany={() => onPage("bands")} />
     </aside>
   );
 }
@@ -84,39 +100,5 @@ function NameBox({ start, onDone }: { start: string; onDone: (name: string) => v
         if (e.key === "Escape") onDone("");
       }}
     />
-  );
-}
-
-const BANDS = ["60", "230", "910", "3.6k", "14k"];
-
-function Equaliser({ sound, onSound }: { sound: Sound; onSound: (sound: Sound) => void }) {
-  const set = (band: number, gain: number) => onSound({ ...sound, eq: sound.eq.map((g, i) => (i === band ? gain : g)) });
-  return (
-    <section className="eq" aria-label="Equaliser">
-      <div className="heading">
-        <h2>Equaliser</h2>
-        <button className="box" onClick={() => onSound({ ...sound, eq: BANDS.map(() => 0) })}>
-          Flat
-        </button>
-      </div>
-      <div className="eqgrid">
-        {BANDS.map((hz, i) => (
-          <label key={hz}>
-            <output>{sound.eq[i] > 0 ? `+${sound.eq[i]}` : sound.eq[i]}</output>
-            <input
-              type="range"
-              min={-12}
-              max={12}
-              value={sound.eq[i]}
-              aria-label={`${hz} Hz gain in dB`}
-              onChange={(e) => set(i, Number(e.target.value))}
-              onDoubleClick={() => set(i, 0)}
-            />
-            <span className="muted">{hz}</span>
-          </label>
-        ))}
-      </div>
-      <small className="units">Frequency (Hz) · Gain (dB)</small>
-    </section>
   );
 }

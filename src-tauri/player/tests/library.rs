@@ -31,8 +31,9 @@ fn only_new_and_changed_songs_are_done_again() {
     }
     let database = scratch.0.join("library.db");
     let library = Library::open(&database).unwrap();
-    assert_eq!(library.add(&[music.clone()]).unwrap(), Added { new: 4, already: 0, unsupported: 1 });
-    assert_eq!(library.add(&[music.clone()]).unwrap(), Added { new: 0, already: 4, unsupported: 1 });
+    let added = library.add(&[music.clone()]).unwrap();
+    assert_eq!((added.songs.len(), &added), (4, &Added { new: 4, already: 0, unsupported: 1, songs: added.songs.clone() }));
+    assert_eq!(library.add(&[music.clone()]).unwrap(), Added { new: 0, already: 4, ..added });
     let ids: Vec<i64> = library.songs().unwrap().iter().map(|s| s.id).collect();
 
     // A queued song jumps ahead of the rest.

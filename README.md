@@ -11,32 +11,154 @@ installs from one `setup.exe`.
 - Each song mixes into the next. **Mix now** brings the next mix forward, and **Skip**
   changes song at once.
 - Your own lists, search, sorting, and a queue you can drag into order.
-- Shuffle that favours close tempos, repeat, volume, a 5-band equaliser, and media keys.
-- **Visuals** fills the window with Milkdrop visuals that move to the music. There are 51
+- Shuffle that favours close tempos, repeat, volume, an equaliser with 5 bands or 18, and media keys.
+- **Move the fade** between two songs by dragging the middle of it, or stretch it by dragging
+  either end. **Reset** lets the Groovebox choose again. If the tempos are too far apart to
+  match, stretching the fade turns the echo into an ordinary fade.
+- **Drag a song** from the list, or a file from a folder, on to the left half of the player to
+  play it now, or the right half to play it next.
+- **DJ**, at the top beside **Auto mix**, gives you two decks and a mixer to work by hand. The song
+  that's playing moves on to deck 1. Drag another on to deck 2, press **Sync** to put its beats in step,
+  then **Play**, and slide the crossfader across. **Auto mix** carries on from the louder deck.
+- On a deck, drag the wave or turn the record to move the song, or hold **-** and **+** to nudge it.
+  **Cue** marks a place while the song is stopped. Hold it to play from there, and let go to go back.
+  **Key lock** keeps the notes the same when the tempo changes.
+- The mixer has gain, high, mid and low for each deck. Press **High**, **Mid** or **Low** to cut that
+  part out. Double-click a knob or slider to put it back in the middle.
+- **Turntables** (the record button at the top) shows a record for each song. The arm starts at
+  the outside edge and works its way in, and can be picked up and put down somewhere else.
+  Songs take turns on the two, and can be dropped on either.
+- **Zoom** in and out of the waveform with the mouse wheel, or the buttons beside it.
+- **Grab** takes the last part of whatever just played, so there's no need to press record
+  first. Drag the ends to the part you want, which catch on the beat when they're close to it, then repeat it, turn
+  it round, fade it, or change its speed or volume. It works on your songs, and on other apps
+  while listening to Windows.
+- A **grid** over the sample shows its bars and beats, which the ends can snap to. **Grid** above it
+  changes it to bars, half beats or quarter beats, or turns it off.
+- Zoom in on a sample to cut it exactly. If the beats aren't quite right, drag the orange tab
+  under one and they all move. The **left and right keys** move whatever
+  was touched last, which turns blue. Hold **Shift** to go slowly, or **Ctrl** very slowly.
+  Those work with the mouse too, dragging anywhere on the sample.
+- The **part you clicked last is outlined in blue**, and a small "Space" tag shows which Play button
+  the space bar works: the tune's, or the sample's or groove's while you're in the sampler or the studio,
+  or the deck's you touched last in DJ.
+- **Double-click along the top** of the songs, sampler, studio, queue or equaliser, or on a turntable, to
+  give it the whole window. Do it again, or press **Esc**, to go back.
+- **Drag the small bars** between areas to make them bigger or smaller. Double-click a bar to put it
+  back. The arrows beside Library and Queue fold them away.
+- **Layouts** (at the top, beside Options) has some ready to use, and Back to normal. **Save this layout** keeps
+  your own under a name.
+- **Eight pads** play what you've saved over the music, by mouse or keys **1** to **8**, and can
+  wait for the next beat. Right-click a pad to repeat it, change it or take it off.
+- **Studio** is for making something new out of your samples. Drag them on to the tracks, where they
+  catch on the beat and follow the tempo. Drag a sample's right edge and it goes round again. **Play**
+  loops it while you change it, and **Finish** makes it a song in your library, or a new sample.
+  What you make is called a groove, and **Save** keeps it to change later.
+- In the studio, **Delete** takes a sample off, **Ctrl+D** puts another after it, **Ctrl+Z** undoes,
+  and the arrow keys move it. Shift and Ctrl go slowly, as they do in the sampler.
+- **Presets**, beside the bands, has nine standard settings such as Bass boost and Clear voices.
+  **Save this one** keeps your own under a name.
+- **18 bands**, under the equaliser, opens a bigger one for shaping the sound exactly. The five
+  sliders and the eighteen each remember their own settings. Moving one of the eighteen takes the
+  ones around it along: **Nearby** a little, **Wide** a lot, or **One** to move it by itself.
+- **Effects** runs your own VST3 and CLAP plugins on everything that plays, including other apps you
+  play through the Groovebox. Pick one to add it and its own window opens. Drag them into the order you
+  want, switch each on or off, and keep a set under a name with **Saved**. The list can be filtered by
+  type and maker, and sorted by the day they were added. Plugins run separately, so if one crashes the
+  music carries on. It's for effects, not instruments, and none come with the Groovebox.
+- **Options** (beside the record button) has choices such as hiding the arm, and how much a grab
+  takes: from 30 seconds to 2 minutes.
+- **Visuals** opens a window of Milkdrop visuals that move to the music. There are 51
   built in, and you can drop in your own `.milk` files.
+- **Make a visual** lets you build your own with sliders while the music plays. Start from
+  a look, press **+** on others to work them in, or press **Surprise me**. It thinks up a
+  name for you, and you can sort what you make into categories.
+- Thirteen **effects** to turn on together, each with its own strength: Liquid, Currents,
+  Fractal, Mandelbrot, Wormhole, Horizon, Globe, Glass, 3D light, Neon edges, Light rays,
+  Clouds and Rainbow. There are nine kinds of fractal, and two can grow into each other.
+- **Add a picture** (PNG, JPG or SVG) puts your own picture into a visual, so that it's
+  mirrored and leaves trails like the rest of it, or sits on top like a logo.
+- The arrows beside the picture hide the panels at the sides, to leave more room for it.
+- **Maths**, under the picture, is for writing your own equations: a curve, how the picture
+  moves, what happens every frame, and your own fractal formula, such as `z^2 + c`. It has
+  six short lessons to try, says what's wrong in plain words, and shows the whole Milkdrop
+  file behind any visual. The names are Milkdrop's own, so what you learn works elsewhere.
+- **Online** opens music sites such as Spotify, TuneIn, YouTube and SoundCloud in a window of
+  their own, where you sign in to your own account. You can add other sites too.
+- **Listen to Windows** moves the visuals to whatever the PC is playing, such as a radio
+  station in your web browser. Pause and Skip work on it too, if it allows them.
 - If a beat was found slightly wrong, right-click the song and choose **Fix the beat**.
 
-## Get the installer
+## Install it
 
-Every push to `main` builds one. On GitHub, open **Actions**, choose the latest
-**Windows installer** run with a green tick, and download **Groovebox-installer** at
-the bottom of the page. Unzip it and run the `setup.exe` inside. Installing over an
-older version keeps your songs and lists.
+You need 64-bit Windows 10 or 11, and about 35 MB of space.
 
-The app isn't signed, so Windows may say the publisher is unknown. Choose **More
-info**, then **Run anyway**.
+1. On GitHub, open **Releases**, at the right of the project's front page, and choose the latest one.
+2. Under **Assets**, download the file ending in `setup.exe`.
+3. Run it. The app isn't signed, so Windows may say the publisher is unknown. Choose **More info**,
+   then **Run anyway**.
+4. Open **Sparkys Groovebox** from the Start menu.
+
+To update, close the Groovebox and install the new one over it. Your songs, lists, samples, grooves
+and visuals are kept. To remove it, use **Installed apps** in Windows Settings.
+
+## Get started
+
+1. Drop a folder of songs on the window, or press **Add folder**.
+2. Double-click a song. The next ones are chosen and mixed in for you.
+3. **Mix now** starts the next mix early, and **DJ** at the top gives you the two decks.
+4. **Sampler**, **Studio**, **Effects** and **Online** are in the list on the left, and **Visuals** is at the top.
+
+To use your own plugins, open **Effects** and choose one from the list. The first look takes a few
+seconds. It finds 64-bit VST3 and CLAP effects in the usual Windows folders. The older VST2 kind
+doesn't work. To use one on a film or TV app, also turn on **Play other apps through the Groovebox**
+in **Options**.
 
 ## Good to know
 
 - MP3, FLAC, OGG, M4A/AAC, WAV and AIFF files play. WMA and Opus files don't.
 - Songs longer than 20 minutes are listed but don't play, as whole songs are held in
-  memory. Only the song playing and the next one are ever loaded.
+  memory. Only the song playing and the next one, or those on the two DJ decks, are ever loaded.
 - Finding beats takes about 15 seconds a song on a 2022 laptop, so a very big library
   takes hours. It carries on where it left off, and nothing has to wait for it: a song
   whose beats aren't known yet fades in and out instead.
-- Visuals: **N** shows the next one, **F** or a double-click fills the screen, and **Esc**
-  goes back. Milkdrop files that can't be converted are skipped. MilkDrop 3's `.milk2`
+- Visuals open in their own window, which can be dragged to another screen such as a TV.
+  **F11**, **F** or a double-click fills that screen and goes back, **N** shows the next one,
+  and a right-click or **F2** opens the options. Milkdrop files that can't be converted are skipped. MilkDrop 3's `.milk2`
   files aren't supported, and pictures that come with a pack aren't used.
+- Maths can have its own window too, with the button at its top right, to have the writing
+  on one screen and the picture on another. Ctrl with + and - changes the size of the writing.
+- The visuals you make are `.milk` files in `My Visuals`, inside the folder the Groovebox is
+  installed in (normally `%LOCALAPPDATA%\Sparkys Groovebox`), with a folder for each
+  category. Updating or uninstalling leaves them alone. Files you put there yourself show
+  up too. Deleted ones go to the Recycle Bin.
+- A Milkdrop file only has the name of its picture. The pictures are PNG files in
+  `My Visuals\Pictures`, so to share a visual that has one, send both files. Other Milkdrop
+  players look for it in their own `textures` folder.
+- Samples are WAV files in `My Samples`, beside `My Visuals`, with a folder for each category.
+  WAV and other sound files of up to 2 minutes can be put there too.
+- Grooves are in `My Grooves`, also beside `My Visuals`, with the songs you make from them. A groove
+  only has the names of its samples, so deleting a sample leaves a gap in it. Grooves can be up
+  to 5 minutes long, with 8 tracks.
+- The last 2 minutes of sound are always kept in memory for Grab, which takes about 21 MB. They
+  aren't saved unless you save them, and they go when the Groovebox closes.
+- A grab from Windows has every sound the PC made in it, including pings. Some sites may block it,
+  which gives silence. Many music services don't allow recording, so check before sharing one.
+- Other apps, such as a browser or a TV app, can play **through** the Groovebox, so its volume and
+  equaliser change them. Turn on **Play other apps through the Groovebox** in Options, where each app
+  has a switch of its own. Up to 6 can come through at once, and there's nothing else to install.
+  - The sound comes out about a tenth of a second later than usual, so leave games switched off.
+  - It works by turning the app down to almost nothing and playing a copy of it. Its own volume goes
+    back when you turn this off, close the Groovebox or shut down the PC, and even if the Groovebox
+    crashes. After a power cut, open the Groovebox if an app is silent, and it puts it right.
+  - Films that Windows won't let be copied play as usual, and Options says so.
+- Without that, music from online or from other apps can only be listened to: the volume and
+  equaliser don't change it. The Groovebox listens to a copy of the sound on its
+  way to the speakers, which is part of Windows, so there's nothing else to install. Nothing is
+  saved unless you grab it. It stops by itself after 15 minutes of silence.
+- Sites can't reach the player or your files. What they remember, such as who's signed in, is
+  in `Online`, beside the library. **Sign out of all sites** deletes it. If a site won't let
+  you sign in, the arrow beside it opens it in your web browser instead.
 - The library is in `%LOCALAPPDATA%\com.savvysamplez.groovebox`. Your music files are
   never changed.
 
@@ -47,8 +169,21 @@ info**, then **Run anyway**.
 | Reading songs, finding beats, mixing, equaliser | `src-tauri/engine` |
 | Library, queue, choosing and loading the next song, sound output | `src-tauri/player` |
 | Window and media keys | `src-tauri/src` |
+| Moving the fade, and dragging songs on to the player | `src/fade.ts`, `src/Decks.tsx`, `src/Drag.tsx` |
+| The turntables: how they move, and drawing them | `src/turntable.ts`, `src/Turntables.tsx` |
+| The DJ decks and mixer | `src-tauri/engine/src/booth.rs`, `src-tauri/player/src/dj/booth.rs`, `src/mixer.ts`, `src/Booth.tsx` |
+| Grabbing, cutting up and playing samples | `src-tauri/engine/src/grab.rs`, `snippet.rs` and `pads.rs`, `src-tauri/player/src/sampler.rs`, `src/Sampler.tsx` |
+| The studio: where samples go, and playing them | `src/groove.ts`, `src/Studio.tsx`, `src-tauri/player/src/studio.rs`, `src-tauri/engine/src/score.rs` |
+| The equaliser | `src-tauri/engine/src/eq.rs`, `src/Bands.tsx` |
+| Areas of the window, and layouts | `src/layouts.ts`, `src/Area.tsx` and `src/Edge.tsx` |
+| Zooming in on a waveform | `src/span.ts`, `src/Zoom.tsx` |
+| Listening to Windows, and the online page | `src-tauri/player/src/listen.rs`, `src-tauri/src/outside.rs`, `src/Online.tsx` |
+| Playing other apps through the Groovebox | `src-tauri/player/src/cable.rs`, `src-tauri/engine/src/cable.rs` |
+| Your own plugins | `src-tauri/player/src/rack.rs`, `src-tauri/engine/src/rack.rs`, `src/Effects.tsx`, `src/plugins.ts` |
 | The screen | `src` |
 | Visuals, and converting Milkdrop files | `src/show.ts`, `src/milk.ts` |
+| Making a visual: the screen, and writing the Milkdrop file | `src/Creator.tsx`, `src/create.ts`, `src/pictures.ts` |
+| Writing maths: the panel, reading and checking it, and the lessons | `src/MathsPanel.tsx`, `src/MathsWindow.tsx`, `src/maths.ts`, `src/lessons.ts` |
 
 - Songs whose tempos are within the speed limit are beat matched. The next song's speed
   changes without its pitch changing, the bass swaps over halfway, and the next song
@@ -69,7 +204,7 @@ The tests make songs with drums at known times and measure how closely the mix l
 them up, then run the whole player on a folder of them, listening for gaps:
 
 ```powershell
-pnpm test   # reading Milkdrop files
+pnpm test   # reading and writing Milkdrop files
 cd src-tauri
 cargo test --release -p groovebox-engine -p groovebox-player
 ```

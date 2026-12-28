@@ -19,6 +19,8 @@ use groovebox_player::{
     dj::{self, Ask, Desk, Now},
     finder::Finder,
     library::Library,
+    sampler::Sampler,
+    studio::Studio,
     News, Tell,
 };
 
@@ -71,6 +73,8 @@ pub struct Rig {
     pub library: Arc<Library>,
     pub desk: Desk,
     pub finder: Finder,
+    pub sampler: Sampler,
+    pub studio: Studio,
     pub notices: Arc<Mutex<Vec<String>>>,
     deck: Deck,
     /// Plays at about real speed, for things that need planning while the music goes on.
@@ -90,10 +94,13 @@ impl Rig {
                 kept.lock().unwrap().push(text);
             }
         });
-        let desk = dj::start(library.clone(), controls, commands, returned, tell.clone());
+        let desk = dj::start(library.clone(), controls, commands.clone(), returned, tell.clone());
         let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../models");
+        let samples = database.with_file_name("My Samples");
+        let sampler = Sampler::start(samples, models.clone(), library.clone(), desk.clone(), commands.clone());
+        let studio = Studio::new(database.with_file_name("My Grooves"), desk.clone(), commands);
         let finder = Finder::start(library.clone(), desk.clone(), models, tell);
-        Rig { library, desk, finder, notices, deck, slowly: false, heard: Vec::new() }
+        Rig { library, desk, finder, sampler, studio, notices, deck, slowly: false, heard: Vec::new() }
     }
 
     pub fn now(&self) -> Now {
@@ -127,6 +134,18 @@ impl Rig {
             }
             sleep(Duration::from_millis(if ready { 1 } else { 5 }));
         }
+    }
+
+    /// Plays so many seconds, whether or not there's music, and gives back how it sounded.
+    pub fn listen(&mut self, seconds: f64) -> Vec<Frame> {
+        let mut all = Vec::new();
+        while all.len() < (seconds * RATE) as usize {
+            let mut sound = vec![[0.0; 2]; 512];
+            self.deck.render(&mut sound);
+            all.extend(sound);
+            sleep(Duration::from_millis(1));
+        }
+        all
     }
 
     pub fn wait_playing(&mut self, id: i64) -> Now {

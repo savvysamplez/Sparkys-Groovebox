@@ -177,7 +177,7 @@ fn find_beats(library: &Library, desk: &Desk, models: &Path, work: &Work, tell: 
 }
 
 /// Lets everything else on the PC go first, so finding beats never slows it down.
-fn give_way() {
+pub fn give_way() {
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};

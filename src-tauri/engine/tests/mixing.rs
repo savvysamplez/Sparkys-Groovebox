@@ -210,3 +210,57 @@ fn the_joins_are_seamless() {
     let peak = (0..timeline.len()).map(|i| timeline.frame(i)).fold(0.0f32, |m, f| m.max(f[0].abs()).max(f[1].abs()));
     assert!(peak <= 1.0, "peak {peak}");
 }
+
+#[test]
+fn fades_go_where_the_user_says() {
+    let mut analyser = analyser();
+    let (a, b, far) = (steady(120.0, 0.7, 240), steady(124.0, 1.3, 240), steady(165.0, 1.3, 260));
+    let song_a = song(&a, 55.0, 0, &mut analyser);
+    let song_b = song(&b, 61.7, 1, &mut analyser);
+    let song_far = song(&far, 61.7, 1, &mut analyser);
+    let by_hand = |start: f64, length: Option<f64>| Options { start: Some(start), length, ..Options::default() };
+    let near = |x: f64, y: f64, by: f64| assert!((x - y).abs() < by, "{x} isn't near {y}");
+
+    // Slid: the same length as usual, from the nearest bar. A bar here is 2 seconds.
+    let s = mix(song_a.clone(), song_b.clone(), &by_hand(41.2, None)).summary;
+    assert_eq!((s.kind, nearest(&a, s.mix_start) % 4), (Kind::BeatMatch, 0));
+    near(s.mix_start, 41.2, 1.01);
+    near(s.mix_end - s.mix_start, 8.0, 0.05);
+
+    // Stretched: longer, with every beat still in step.
+    let clock = std::time::Instant::now();
+    let timeline = mix(song_a.clone(), song_b.clone(), &by_hand(41.2, Some(50.0)));
+    println!("a {:.0} second fade took {:?} to make", timeline.summary.mix_end - timeline.summary.mix_start, clock.elapsed());
+    near(timeline.summary.mix_end - timeline.summary.mix_start, 50.0, 1.05);
+    let gaps = gaps(&timeline, &a, 96);
+    let (average, worst) = report("120 into 124, stretched", &timeline, &gaps[8..88]);
+    assert!(average.abs() < 4.0 && worst < 10.0);
+
+    // Too far apart to match: slid it still echoes, and stretched it's a real fade.
+    let s = mix(song_a.clone(), song_far.clone(), &by_hand(60.0, None)).summary;
+    assert_eq!(s.kind, Kind::EchoOut);
+    near(s.mix_start, 60.0, 1.05);
+    let s = mix(song_a.clone(), song_far.clone(), &by_hand(60.0, Some(13.0))).summary;
+    assert_eq!(s.kind, Kind::ShortFade);
+    near(s.mix_start, 60.0, 1.05);
+    near(s.mix_end - s.mix_start, 13.0, 0.01);
+
+    // Silly places still give something sensible.
+    for (start, length) in [(-5.0, 0.0), (0.0, 900.0), (118.0, 30.0), (500.0, 5.0)] {
+        for next in [&song_b, &song_far] {
+            let options = Options { not_before: 10.0, ..by_hand(start, Some(length)) };
+            let t = mix(song_a.clone(), next.clone(), &options);
+            let s = &t.summary;
+            println!("{start} for {length}: {:?} from {:.1} to {:.1} of {:.1}", s.kind, s.mix_start, s.mix_end, s.total);
+            assert!(s.mix_start >= 9.9 && s.mix_end > s.mix_start && s.mix_end <= s.total + 0.01);
+            assert!(s.mix_end <= song_a.seconds() + 0.6);
+        }
+    }
+
+    // Songs without beats can be faded anywhere.
+    let plain = Arc::new(Song { beats: None, ..(*song_b).clone() });
+    let s = mix(song_a.clone(), plain, &by_hand(33.3, Some(21.0))).summary;
+    assert_eq!(s.kind, Kind::ShortFade);
+    near(s.mix_start, 33.3, 0.01);
+    near(s.mix_end, 54.3, 0.01);
+}

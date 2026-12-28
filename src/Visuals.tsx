@@ -1,70 +1,62 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
-import type { Now } from "./engine";
+import type { Now, Watch } from "./engine";
 import { Icon } from "./icons";
-import type { Show, Source } from "./show";
+import { Menu, type MenuAt } from "./Popups";
+import { useShow } from "./useShow";
+import type { Showing } from "./VisualsWindow";
 
 /** How long each visual stays, in seconds. */
 const STAY = 25;
 
-type Props = {
+type Props = Showing & {
   now: Now;
-  /** The user's own Milkdrop files. */
-  mine: string[];
-  source: Source;
-  onSource: (source: Source) => void;
+  onWatch: (watch: Watch) => void;
+  onNames: (on: boolean) => void;
+  onMake: () => void;
   onAdd: () => void;
   onForget: () => void;
+  onToggle: () => void;
   onClose: () => void;
+  onTrouble: (text: string) => void;
   say: (text: string) => void;
 };
 
-export function Visuals({ now, mine, source, onSource, onAdd, onForget, onClose, say }: Props) {
+export function Visuals({ now, mine, source, watch, choices, names, onWatch, onNames, onMake, onAdd, canForget, onForget, onToggle, onClose, onTrouble, say }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const screen = useRef<HTMLDivElement>(null);
-  const [show, setShow] = useState<Show | null>(null);
+  const show = useShow(canvas, say, onTrouble);
   const [hold, setHold] = useState(false);
   const [full, setFull] = useState(false);
   const [awake, setAwake] = useState(true);
-  const latest = useRef({ onClose, say });
-  latest.current = { onClose, say };
+  const latest = useRef({ onClose, onToggle });
+  latest.current = { onClose, onToggle };
+  useEffect(() => screen.current?.focus(), []);
 
+  // Says what each one is and who made it, for a few seconds.
+  const [credit, setCredit] = useState({ name: "", by: "", on: false });
   useEffect(() => {
-    let closed = false;
-    let made: Show | null = null;
-    const trouble = (text: string) => {
-      latest.current.say(text);
-      latest.current.onClose();
+    if (!show) return;
+    let timer = 0;
+    show.onShowing = (name, by) => {
+      setCredit({ name, by, on: true });
+      clearTimeout(timer);
+      timer = window.setTimeout(() => setCredit((c) => ({ ...c, on: false })), 6000);
     };
-    import("./show")
-      .then(({ Show }) => {
-        if (closed) return;
-        made = new Show(
-          canvas.current!,
-          (text) => latest.current.say(text),
-          () => trouble("The visuals stopped. Open them again to carry on."),
-        );
-        setShow(made);
-      })
-      .catch(() => closed || trouble("This PC’s graphics can’t draw the visuals."));
-    const resize = () => made?.resize();
-    window.addEventListener("resize", resize);
-    screen.current?.focus();
-    return () => {
-      closed = true;
-      window.removeEventListener("resize", resize);
-      made?.stop();
-      void getCurrentWindow().setFullscreen(false);
-    };
-  }, []);
+    return () => clearTimeout(timer);
+  }, [show]);
 
   // A new one starts straight away, when the choice changes, and with each new song.
   const song = now.current?.id;
+  const begun = useRef<{ show: typeof show; watch: Watch } | null>(null);
   useEffect(() => {
     if (!show) return;
     show.from(mine, source);
+    // Saving a visual changes what there is to choose from, but not what's on the screen.
+    if (begun.current?.show === show && begun.current.watch === watch) return;
+    begun.current = { show, watch };
     void show.next(0);
-  }, [show, mine, source]);
+  }, [show, mine, source, watch]);
   const lastSong = useRef(song);
   useEffect(() => {
     if (lastSong.current === song) return;
@@ -123,12 +115,41 @@ export function Visuals({ now, mine, source, onSource, onAdd, onForget, onClose,
     setFull(on);
     void getCurrentWindow().setFullscreen(on);
   }, []);
+
+  // Everything can be reached from the menu: a right-click, or F2.
+  const [menu, setMenu] = useState<MenuAt | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const options = (x: number, y: number) =>
+    setMenu({
+      x,
+      y,
+      items: [
+        { name: full ? "Leave full screen" : "Full screen", keys: "F11", act: () => fill(!full) },
+        { name: "Next visual", keys: "N", act: next },
+        { name: "Keep this one", on: hold, act: () => setHold(!hold) },
+        { name: "Show visuals’ names", on: names, act: () => onNames(!names) },
+        ...(choices.length > 0
+          ? (["line", { name: "Watch", heading: true }, ...choices.map((c) => ({ name: c.name, on: c.value === watch, act: () => onWatch(c.value) }))] as const)
+          : []),
+        "line",
+        { name: "Make a visual", act: onMake },
+        { name: "Add files…", act: onAdd },
+        ...(canForget ? [{ name: "Remove added files from the list", act: onForget }] : []),
+        "line",
+        { name: "Close visuals", act: onClose },
+      ],
+    });
+  const openOptions = useRef(options);
+  openOptions.current = options;
+
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("select")) return;
       if (e.key === "Escape") full ? fill(false) : latest.current.onClose();
-      else if (e.key === "f" || e.key === "F11") fill(!full);
-      else if (e.key === "n" || e.key === "ArrowRight") next();
+      else if (e.key.toLowerCase() === "f" || e.key === "F11") fill(!full);
+      else if (e.key === "F2") openOptions.current(window.innerWidth / 2 - 130, window.innerHeight / 4);
+      else if (e.key === " " && !(e.target as HTMLElement).closest("button")) latest.current.onToggle();
+      else if (e.key.toLowerCase() === "n" || e.key === "ArrowRight") next();
       else return;
       e.preventDefault();
     };
@@ -137,59 +158,78 @@ export function Visuals({ now, mine, source, onSource, onAdd, onForget, onClose,
   }, [full, fill, next]);
 
   return (
-    <div
-      ref={screen}
-      className="visuals"
-      role="dialog"
-      aria-label="Visuals"
-      tabIndex={-1}
-      data-awake={awake}
-      onMouseMove={moved}
-      onKeyDown={wake}
-      onFocus={wake}
-    >
-      <canvas ref={canvas} onDoubleClick={() => fill(!full)} />
-      <footer>
-        <div className="playing">
-          {now.current && (
-            <>
-              <b>{now.current.title}</b>
-              <span>{now.current.artist}</span>
-            </>
+    <>
+      <div
+        ref={screen}
+        className="visuals"
+        role="dialog"
+        aria-label="Visuals"
+        tabIndex={-1}
+        data-awake={awake}
+        onMouseMove={moved}
+        onKeyDown={wake}
+        onFocus={wake}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          options(e.clientX, e.clientY);
+        }}
+      >
+        <canvas ref={canvas} onDoubleClick={() => fill(!full)} />
+        {names && credit.name && (
+          <p className="credit" data-on={credit.on || awake}>
+            <b>{credit.name}</b>
+            {credit.by && <span>Made by {credit.by}</span>}
+          </p>
+        )}
+        <footer>
+          <div className="playing">
+            {now.current && (
+              <>
+                <b>{now.current.title}</b>
+                <span>{now.current.artist}</span>
+              </>
+            )}
+          </div>
+          <button className="box" onClick={next}>
+            <Icon name="next" />
+            Next visual
+          </button>
+          <button className="box" aria-pressed={hold} onClick={() => setHold(!hold)}>
+            <Icon name="pin" />
+            Keep this one
+          </button>
+          {choices.length > 0 && (
+            <select className="box" aria-label="Which visuals" value={watch} onChange={(e) => onWatch(e.target.value as Watch)}>
+              {choices.map(({ value, name }) => (
+                <option key={value} value={value}>
+                  {name}
+                </option>
+              ))}
+            </select>
           )}
-        </div>
-        <button className="box" onClick={next}>
-          <Icon name="next" />
-          Next visual
-        </button>
-        <button className="box" aria-pressed={hold} onClick={() => setHold(!hold)}>
-          <Icon name="pin" />
-          Keep this one
-        </button>
-        {mine.length > 0 && (
-          <select className="box" aria-label="Which visuals" value={source} onChange={(e) => onSource(e.target.value as Source)}>
-            <option value="all">All visuals</option>
-            <option value="mine">My visuals ({mine.length.toLocaleString("en-GB")})</option>
-            <option value="builtIn">Built-in visuals</option>
-          </select>
-        )}
-        {source === "mine" && mine.length > 0 ? (
-          <button className="box" onClick={onForget}>
-            Remove mine
+          <button className="box" onClick={onMake}>
+            <Icon name="make" />
+            Make a visual
           </button>
-        ) : (
-          <button className="box" onClick={onAdd}>
-            <Icon name="folder" />
-            Add Milkdrop files
+          {watch === "mine" && canForget ? (
+            <button className="box" title="Take the files you added off the list" onClick={onForget}>
+              Remove added
+            </button>
+          ) : (
+            <button className="box" title="Add folders of Milkdrop files" onClick={onAdd}>
+              <Icon name="folder" />
+              Add files
+            </button>
+          )}
+          <button aria-label={full ? "Leave full screen" : "Full screen"} title={full ? "Leave full screen" : "Full screen"} onClick={() => fill(!full)}>
+            <Icon name={full ? "shrink" : "grow"} />
           </button>
-        )}
-        <button aria-label={full ? "Leave full screen" : "Full screen"} title={full ? "Leave full screen" : "Full screen"} onClick={() => fill(!full)}>
-          <Icon name={full ? "shrink" : "grow"} />
-        </button>
-        <button aria-label="Close visuals" title="Close visuals" onClick={onClose}>
-          <Icon name="close" />
-        </button>
-      </footer>
-    </div>
+          <button aria-label="Close visuals" title="Close visuals" onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </footer>
+      </div>
+      {menu && <Menu menu={menu} onClose={closeMenu} />}
+    </>
   );
 }

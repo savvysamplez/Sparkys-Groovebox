@@ -40,6 +40,11 @@ mod keys {
             Ok(Self(controls))
         }
 
+        /// Leaves the keys to whatever else is playing.
+        pub fn hide(&self) {
+            let _ = self.0.SetIsEnabled(false);
+        }
+
         pub fn show(&self, now: &Now) -> Result<()> {
             let Some(song) = &now.current else {
                 return Ok(self.0.SetIsEnabled(false)?);

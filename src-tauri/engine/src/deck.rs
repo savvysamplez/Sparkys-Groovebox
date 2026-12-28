@@ -2,14 +2,21 @@
 //! so nothing here may wait for anything else.
 
 use std::sync::{
-    atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed},
+    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
     mpsc::{channel, Receiver, Sender},
     Arc,
 };
 
 use crate::{
-    eq::{Eq, Limiter},
+    booth::{Act, Booth, Shown, Taken, BEFORE, CHUNK},
+    cable::{Pipe, Taps, PIPES},
+    eq::{self, Eq, Limiter},
+    grab::Grabber,
+    heard::Heard,
     mix::Timeline,
+    pads::{Hit, Pads, SLOTS},
+    rack::{Change, Rack},
+    score::{Player, Turn},
     Frame, SAMPLE_RATE,
 };
 
@@ -24,15 +31,43 @@ pub struct Controls {
     /// The timeline ran out.
     pub ended: AtomicBool,
     volume: AtomicU32,
-    eq: [AtomicU32; 5],
-    /// The latest sound, before the volume is applied, going round and round. Left is in
-    /// the top half of each number and right in the bottom half.
-    heard: [AtomicU32; 2 * HEARD],
-    heard_to: AtomicUsize,
+    eq: [AtomicU32; eq::BANDS.len()],
+    /// The latest sound, before the volume is applied.
+    heard: Heard,
+    /// The last two minutes of it, or of what Windows is playing while that's listened to.
+    pub grabber: Grabber,
+    /// Windows' sound is being listened to, so that's what is kept.
+    pub outside: AtomicBool,
+    /// Samples are playing.
+    pub sampling: AtomicBool,
+    /// Samples may be played soon, so the sound device is kept ready.
+    pub ready: AtomicBool,
+    pads: [AtomicU32; SLOTS],
+    studio: AtomicU32,
+    /// The decks are being worked by hand.
+    pub booth: AtomicBool,
+    sides: [Side; 2],
+    /// Sound from other apps, on its way through the equaliser and the volume.
+    pub pipes: [Pipe; PIPES],
+    /// The user's plugins are wanted.
+    pub effects: AtomicBool,
+    /// How many frames the sound device asked for last.
+    pub asked: AtomicU32,
 }
 
-/// How many frames of sound are handed over for drawing.
-pub const HEARD: usize = 1024;
+/// What's shown of one of those decks.
+#[derive(Default)]
+struct Side {
+    /// The song's number and its place, as for `place`, but counted from a little before the song.
+    place: AtomicU64,
+    cue: AtomicU64,
+    rate: AtomicU64,
+    speed: AtomicU64,
+    playing: AtomicBool,
+    synced: AtomicBool,
+    locked: AtomicBool,
+    peak: AtomicU32,
+}
 
 impl Default for Controls {
     fn default() -> Self {
@@ -42,9 +77,19 @@ impl Default for Controls {
             playing: AtomicBool::new(false),
             ended: AtomicBool::new(false),
             volume: AtomicU32::new(0.8f32.to_bits()),
-            eq: Default::default(),
-            heard: std::array::from_fn(|_| AtomicU32::new(0)),
-            heard_to: AtomicUsize::new(0),
+            eq: [const { AtomicU32::new(0) }; eq::BANDS.len()],
+            heard: Heard::default(),
+            grabber: Grabber::default(),
+            outside: AtomicBool::new(false),
+            sampling: AtomicBool::new(false),
+            ready: AtomicBool::new(false),
+            pads: Default::default(),
+            studio: AtomicU32::new(0),
+            booth: AtomicBool::new(false),
+            sides: Default::default(),
+            pipes: Default::default(),
+            effects: AtomicBool::new(false),
+            asked: AtomicU32::new(0),
         }
     }
 }
@@ -62,35 +107,48 @@ impl Controls {
         self.refused.load(Relaxed)
     }
 
-    fn hear(&self, [l, r]: Frame) {
-        let to = self.heard_to.load(Relaxed);
-        let pack = |s: f32| (s.clamp(-1.0, 1.0) * 32_767.0) as i16 as u16 as u32;
-        self.heard[to % self.heard.len()].store(pack(l) << 16 | pack(r), Relaxed);
-        self.heard_to.store(to.wrapping_add(1), Relaxed);
+    /// The sound that's playing now, for drawing. It isn't affected by the volume.
+    pub fn heard(&self) -> Vec<u8> {
+        if self.playing.load(Relaxed) || self.sampling.load(Relaxed) || self.piping() { self.heard.bytes() } else { Heard::silence() }
     }
 
-    /// The sound that's playing now, for drawing: all of the left side then all of the
-    /// right, as bytes where 128 is silence. It isn't affected by the volume.
-    pub fn heard(&self) -> Vec<u8> {
-        if !self.playing.load(Relaxed) {
-            return vec![128; 2 * HEARD];
-        }
-        let from = self.heard_to.load(Relaxed).wrapping_sub(HEARD);
-        let read = |shift: u32| {
-            (0..HEARD).map(move |i| {
-                let both = self.heard[from.wrapping_add(i) % self.heard.len()].load(Relaxed);
-                (((both >> shift) as u16 as i16 >> 8) + 128) as u8
-            })
-        };
-        read(16).chain(read(0)).collect()
+    /// Another app's sound is coming through.
+    pub fn piping(&self) -> bool {
+        self.pipes.iter().any(|p| p.open.load(Relaxed))
+    }
+
+    /// Where each slot of the sampler has got to, as `Pads::places` says it.
+    pub fn pads(&self) -> [u32; SLOTS] {
+        std::array::from_fn(|i| self.pads[i].load(Relaxed))
+    }
+
+    /// Where the studio has got to, as `Player::place` says it.
+    pub fn studio(&self) -> u32 {
+        self.studio.load(Relaxed)
+    }
+
+    /// What one of the decks worked by hand is doing.
+    pub fn side(&self, side: usize) -> Shown {
+        let s = &self.sides[side];
+        let place = s.place.load(Relaxed);
+        let number = (place >> POSITION_BITS) as u32;
+        let real = |of: &AtomicU64| f64::from_bits(of.load(Relaxed));
+        let at = (place & ((1 << POSITION_BITS) - 1)) as f64 - BEFORE * SAMPLE_RATE as f64;
+        Shown { number, at, cue: real(&s.cue), rate: real(&s.rate), speed: real(&s.speed), playing: s.playing.load(Relaxed), synced: s.synced.load(Relaxed), locked: s.locked.load(Relaxed) }
+    }
+
+    /// The loudest that deck has been since this was last asked.
+    pub fn peak(&self, side: usize) -> f32 {
+        f32::from_bits(self.sides[side].peak.swap(0, Relaxed))
     }
 
     pub fn set_volume(&self, volume: f32) {
         self.volume.store(volume.clamp(0.0, 1.0).to_bits(), Relaxed);
     }
 
-    pub fn set_eq(&self, gains: [f32; 5]) {
-        for (band, gain) in self.eq.iter().zip(gains) {
+    /// Uses the five bands, or the eighteen if there are any.
+    pub fn set_eq(&self, few: &[f32; eq::FEW], many: Option<&[f32; eq::MANY]>) {
+        for (band, gain) in self.eq.iter().zip(eq::gains(few, many)) {
             band.store(gain.to_bits(), Relaxed);
         }
     }
@@ -104,6 +162,14 @@ pub enum Command {
     Swap { number: u32, timeline: Arc<Timeline>, from: u32, shift: i64 },
     /// Move within timeline `on`.
     Seek { on: u32, at: usize },
+    /// Something for the sampler's pads.
+    Pads(Hit),
+    /// Something for the studio.
+    Studio(Turn),
+    /// Something for the decks worked by hand.
+    Booth(Act),
+    /// Other plugins, or none.
+    Effects(Change),
 }
 
 struct Jump {
@@ -131,6 +197,15 @@ pub struct Deck {
     eq: Eq,
     limiter: Limiter,
     quiet_for: usize,
+    pads: Pads,
+    studio: Player,
+    /// The music was playing the last time it looked.
+    playing: bool,
+    /// Keeps a sample that's being listened to from distorting.
+    listening: Limiter,
+    booth: Booth,
+    taps: Taps,
+    rack: Rack,
 }
 
 /// The deck, and the ends the rest of the app keeps.
@@ -151,6 +226,13 @@ pub fn deck() -> (Deck, Arc<Controls>, Sender<Command>, Receiver<Arc<Timeline>>)
         eq: Eq::default(),
         limiter: Limiter::default(),
         quiet_for: 0,
+        pads: Pads::default(),
+        studio: Player::default(),
+        playing: false,
+        listening: Limiter::default(),
+        booth: Booth::default(),
+        taps: Taps::default(),
+        rack: Rack::default(),
     };
     (deck, controls, send, returned)
 }
@@ -162,21 +244,53 @@ impl Deck {
             self.obey(command);
         }
         let c = self.controls.clone();
+        // The studio gives way when the music starts.
+        let playing = c.playing.load(Relaxed);
+        if playing && !self.playing {
+            self.studio.obey(Turn::Stop);
+        }
+        self.playing = playing;
         let volume = f32::from_bits(c.volume.load(Relaxed));
+        self.taps.ready(&c.pipes, out.len());
+        if !out.is_empty() {
+            c.asked.store(out.len() as u32, Relaxed);
+        }
         // Small steps, so the equaliser and volume glide instead of jumping.
-        for part in out.chunks_mut(128) {
+        for part in out.chunks_mut(CHUNK) {
+            let mut booth = [[0.0; 2]; CHUNK];
+            self.booth.next(&mut booth[..part.len()]);
+            self.taps.add(&c.pipes, &mut booth[..part.len()]);
             self.eq.follow(std::array::from_fn(|i| f32::from_bits(c.eq[i].load(Relaxed))));
-            for frame in part {
+            for (frame, booth) in part.iter_mut().zip(booth) {
                 self.volume += (volume - self.volume) * FOLLOW;
-                let sound = self.next(&c);
-                c.hear(sound);
-                *frame = sound.map(|s| s * self.volume);
+                let place = (self.gain > 0.0).then_some((self.number, self.at));
+                let (pads, listening) = self.pads.next(place);
+                let studio = self.studio.next();
+                let sound = self.next(&c, booth, [pads[0] + studio[0], pads[1] + studio[1]]);
+                if !c.outside.load(Relaxed) {
+                    // A sample that's only being listened to isn't kept, or it would push out what was playing.
+                    c.grabber.hear(sound);
+                }
+                let extra = if self.quiet_for <= SAMPLE_RATE as usize { self.listening.run(listening) } else { [0.0; 2] };
+                let both = [sound[0] + extra[0], sound[1] + extra[1]];
+                c.heard.hear(both);
+                *frame = both.map(|s| (s * self.volume).clamp(-1.0, 1.0));
             }
         }
         if out.is_empty() && self.gain == 0.0 {
             self.land();
         }
+        if out.is_empty() {
+            self.rack.land();
+        }
         self.show();
+    }
+
+    /// There's nothing to play samples through.
+    pub fn stop_samples(&mut self) {
+        self.pads.hush();
+        self.studio.hush();
+        self.booth.hush();
     }
 
     /// The sound device vanished, so there's nothing to fade out. Call before `render`.
@@ -184,15 +298,20 @@ impl Deck {
         self.gain = 0.0;
     }
 
-    fn next(&mut self, c: &Controls) -> Frame {
-        let wanted = self.timeline.is_some() && self.jump.is_none() && c.playing.load(Relaxed);
+    fn sampling(&self) -> bool {
+        self.pads.active() || self.studio.active()
+    }
+
+    /// `booth` is music too, with any from other apps, and `pads` is added to the music.
+    fn next(&mut self, c: &Controls, booth: Frame, pads: Frame) -> Frame {
+        let wanted = !self.booth.open && self.timeline.is_some() && self.jump.is_none() && c.playing.load(Relaxed);
         self.gain += (wanted as u8 as f32 - self.gain) * FOLLOW;
         let mut frame = [0.0; 2];
         if !wanted && self.gain < 1e-3 {
             self.gain = 0.0;
             self.land();
-            self.quiet_for = self.quiet_for.saturating_add(1);
-            if self.quiet_for > SAMPLE_RATE as usize {
+            self.quiet_for = if self.sampling() || self.booth.sounding() || self.taps.sounding() { 0 } else { self.quiet_for.saturating_add(1) };
+            if self.quiet_for > SAMPLE_RATE as usize && !self.rack.active() {
                 return frame; // nothing left ringing
             }
         } else {
@@ -205,19 +324,39 @@ impl Deck {
                 }
                 None => {
                     self.gain = 0.0;
-                    if self.jump.is_none() {
+                    if self.jump.is_none() && !self.booth.open {
                         c.playing.store(false, Relaxed);
                         c.ended.store(true, Relaxed);
                     }
                 }
             }
         }
+        frame = [frame[0] + booth[0], frame[1] + booth[1]];
         self.eq.run(&mut frame);
-        self.limiter.run(frame)
+        self.limiter.run(self.rack.next([frame[0] + pads[0], frame[1] + pads[1]], c.effects.load(Relaxed)))
     }
 
     fn obey(&mut self, command: Command) {
         match command {
+            Command::Pads(hit) => self.pads.obey(hit),
+            Command::Studio(turn) => self.studio.obey(turn),
+            Command::Effects(change) => self.rack.change(change),
+            Command::Booth(Act::Open(taken)) => {
+                let playing = self.controls.playing.load(Relaxed);
+                let at = self.jump.take().filter(|j| j.to.is_none()).map_or(self.at, |j| j.at) as i64;
+                self.booth.take(taken.map(|Taken { number, song, shift }| (number, song, (at + shift) as f64)), playing);
+                self.controls.booth.store(true, Relaxed);
+            }
+            Command::Booth(Act::Close(to)) => {
+                let (at, playing) = self.booth.leave(to.as_ref().map_or(0, |(side, ..)| *side));
+                self.controls.booth.store(false, Relaxed);
+                self.controls.playing.store(playing && to.is_some(), Relaxed);
+                self.controls.ended.store(false, Relaxed);
+                if let Some((_, number, timeline)) = to {
+                    self.jump = Some(Jump { to: Some((number, timeline)), at: at.max(0.0) as usize });
+                }
+            }
+            Command::Booth(act) => self.booth.obey(act),
             Command::Start { number, timeline, at } => {
                 if let Some(Jump { to: Some((_, old)), .. }) = self.jump.replace(Jump { to: Some((number, timeline)), at }) {
                     let _ = self.finished.send(old);
@@ -266,11 +405,36 @@ impl Deck {
                     let _ = self.finished.send(old);
                 }
             }
+        } else if self.booth.open {
+            if let Some(old) = self.timeline.take() {
+                let _ = self.finished.send(old);
+            }
         }
     }
 
-    fn show(&self) {
+    fn show(&mut self) {
         let place = (self.number as u64) << POSITION_BITS | self.at as u64;
         self.controls.place.store(place, Relaxed);
+        self.controls.sampling.store(self.sampling(), Relaxed);
+        self.controls.studio.store(self.studio.place(), Relaxed);
+        if self.booth.open {
+            self.controls.playing.store(self.booth.playing(), Relaxed);
+        }
+        for (i, side) in self.controls.sides.iter().enumerate() {
+            let s = self.booth.show(i);
+            let at = (s.at + BEFORE * SAMPLE_RATE as f64).max(0.0) as u64;
+            side.place.store((s.number as u64) << POSITION_BITS | at, Relaxed);
+            for (shown, now) in [(&side.cue, s.cue), (&side.rate, s.rate), (&side.speed, s.speed)] {
+                shown.store(now.to_bits(), Relaxed);
+            }
+            side.playing.store(s.playing, Relaxed);
+            side.synced.store(s.synced, Relaxed);
+            side.locked.store(s.locked, Relaxed);
+            // For sounds, which aren't below 0, the bits are in the same order as the numbers.
+            side.peak.fetch_max(self.booth.peak(i).to_bits(), Relaxed);
+        }
+        for (shown, place) in self.controls.pads.iter().zip(self.pads.places()) {
+            shown.store(place, Relaxed);
+        }
     }
 }

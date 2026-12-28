@@ -19,6 +19,9 @@ declare module "butterchurn" {
     setRendererSize(width: number, height: number): void;
     render(options: { audioLevels: { timeByteArray: Uint8Array; timeByteArrayL: Uint8Array; timeByteArrayR: Uint8Array } }): void;
     loseGLContext(): void;
+    /** Pictures that visuals may use. They're ready once they're in `samplers`. */
+    loadExtraImages(images: Record<string, { data: string; width: number; height: number }>): void;
+    renderer: { image: { samplers: Record<string, WebGLTexture | undefined> } };
   };
   const butterchurn: {
     createVisualizer(

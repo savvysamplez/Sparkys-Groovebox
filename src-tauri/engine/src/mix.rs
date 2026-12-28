@@ -6,7 +6,6 @@
 use std::{f64::consts::FRAC_PI_2, sync::Arc};
 
 use serde::{Deserialize, Serialize};
-use signalsmith_stretch::Stretch;
 
 use crate::{analyse::Beats, dsp, song::Song, Frame, SAMPLE_RATE};
 
@@ -45,6 +44,11 @@ pub struct Options {
     pub not_before: f64,
     /// Start at the next good bar instead of near the end of A.
     pub soon: bool,
+    /// Where the user wants the join to start, in A's time. It goes to the nearest bar.
+    pub start: Option<f64>,
+    /// How long the user wants it to last, in seconds. Beat matched, it's a whole number of
+    /// bars. When the tempos are too far apart for that, it's an ordinary fade this long.
+    pub length: Option<f64>,
 }
 
 impl Default for Options {
@@ -58,6 +62,8 @@ impl Default for Options {
             bar_shift_b: 0,
             not_before: 0.0,
             soon: false,
+            start: None,
+            length: None,
         }
     }
 }
@@ -142,6 +148,22 @@ impl Timeline {
         self.len() == 0
     }
 
+    /// The frame to start something at so it lands on a beat. Just after one that's straight
+    /// away, as nobody presses at exactly the right moment. `None` when there's no beat to go by.
+    pub fn on_beat(&self, at: usize) -> Option<usize> {
+        const LATE: f64 = 0.08;
+        // `shift` turns a time in the song into a time here.
+        let next = |song: &Song, shift: f64| {
+            let beats = &song.beats.as_ref()?.times;
+            let beat = *beats.get(beats.partition_point(|b| (b + shift + LATE) * RATE < at as f64))?;
+            Some(frames(beat + shift).max(at))
+        };
+        let from_b = |b: &Arc<Song>| next(b, (self.b_alone_from() as f64 - self.b_from as f64) / RATE).filter(|f| *f >= self.b_alone_from());
+        // Beat matched, the first song's beats carry on until the end of the mix.
+        let a_until = if self.summary.kind == Kind::BeatMatch { frames(self.summary.mix_end) } else { self.a_until };
+        next(&self.a, 0.0).filter(|f| *f < a_until).or_else(|| self.b.as_ref().and_then(from_b))
+    }
+
     pub fn frame(&self, i: usize) -> Frame {
         if i < self.a_until {
             return self.a.frames.get(i).copied().unwrap_or_default();
@@ -189,7 +211,10 @@ pub fn mix(a: Arc<Song>, b: Arc<Song>, options: &Options) -> Timeline {
         return fade_without_beats(a, b, options);
     };
 
-    let count = options.mix_beats.clamp(4, 64);
+    let count = match options.length {
+        Some(seconds) => ((seconds * beats_a.bpm / 240.0).round() as usize * 4).clamp(4, 128),
+        None => options.mix_beats.clamp(4, 64),
+    };
     let Some((start_a, count)) = choose_out_point(&a, &beats_a, count, options) else {
         return fade_without_beats(a, b, options);
     };
@@ -212,6 +237,10 @@ pub fn mix(a: Arc<Song>, b: Arc<Song>, options: &Options) -> Timeline {
         < plan.beats_b.times.len() as f64;
     if change.abs() <= options.max_change && b_has_room {
         beat_match(a, b, &plan, count, step)
+    } else if let Some(length) = options.length {
+        let (from, b_from) = (plan.beats_a.times[plan.start_a], plan.beats_b.times[plan.start_b]);
+        let length = fitting(&a, &b, from, length);
+        fade(a, b, Some(&plan), from, b_from, length)
     } else {
         match options.big_gap {
             BigGap::EchoOut => echo_out(a, b, &plan),
@@ -226,9 +255,20 @@ pub fn mix(a: Arc<Song>, b: Arc<Song>, options: &Options) -> Timeline {
 
 /// An ordinary crossfade, for when there are no beats to match.
 fn fade_without_beats(a: Arc<Song>, b: Arc<Song>, options: &Options) -> Timeline {
-    let from = if options.soon { options.not_before } else { (a.ends - FADE).max(options.not_before) };
+    let length = options.length.unwrap_or(FADE);
+    let from = match options.start {
+        _ if options.soon => options.not_before,
+        Some(start) => start.min(a.seconds() - 1.0).max(options.not_before),
+        None => (a.ends - length).max(options.not_before),
+    };
+    let length = options.length.map_or(FADE, |length| fitting(&a, &b, from, length));
     let b_from = b.starts;
-    fade(a, b, None, from, b_from, FADE)
+    fade(a, b, None, from, b_from, length)
+}
+
+/// As much of a fade's length as there's room for in both songs.
+fn fitting(a: &Song, b: &Song, from: f64, length: f64) -> f64 {
+    length.min(a.seconds() - from).min(b.seconds() / 2.0).max(0.4)
 }
 
 /// Leaves A at once, with a fade just long enough to sound deliberate.
@@ -267,6 +307,14 @@ impl Plan {
 /// Where the join starts in A, and how many beats it can last there. `None` when A has
 /// too little left for even one bar.
 fn choose_out_point(song: &Song, beats: &Beats, count: usize, options: &Options) -> Option<(usize, usize)> {
+    if let (Some(start), false) = (options.start, options.soon) {
+        let end = beats.times.partition_point(|t| *t <= song.ends + 0.1).max(1) - 1;
+        let far = |i: &usize| (beats.times[*i] - start).abs();
+        let start = (0..end)
+            .filter(|i| beats.is_bar[*i] && beats.times[*i] >= options.not_before && i + 4 <= end)
+            .min_by(|x, y| far(x).total_cmp(&far(y)))?;
+        return Some((start, count.min((end - start) / 4 * 4)));
+    }
     let usual = find_out_point(song, beats, count);
     if !options.soon && beats.times[usual] >= options.not_before {
         return Some((usual, count));
@@ -323,30 +371,7 @@ impl TimeMap {
 
 /// Song B with its timing bent to follow `map`, keeping its pitch.
 fn stretch(song: &Song, map: &TimeMap, len: usize) -> Vec<Frame> {
-    let mut stretcher = Stretch::preset_default(2, SAMPLE_RATE);
-    // The stretcher answers late, so it is fed that far ahead.
-    let ahead_in = stretcher.input_latency() as f64;
-    let ahead_out = stretcher.output_latency() as f64;
-    let feed_until = |out: i64| (map.at((out as f64 + ahead_out) / RATE) * RATE + ahead_in).round() as i64;
-
-    const BLOCK: usize = 256;
-    let warm_up = 64 * BLOCK as i64;
-    let mut result = Vec::with_capacity(len + BLOCK);
-    let mut block = [[0.0f32; 2]; BLOCK];
-    let mut out = -warm_up;
-    let mut fed = feed_until(out);
-    while out < len as i64 {
-        let next = feed_until(out + BLOCK as i64);
-        let input = slice(song, fed, (next - fed) as usize);
-        stretcher.process(input.as_flattened(), block.as_flattened_mut());
-        if out >= 0 {
-            result.extend_from_slice(&block);
-        }
-        fed = next;
-        out += BLOCK as i64;
-    }
-    result.truncate(len);
-    result
+    dsp::stretch(|from, len| slice(song, from, len), |t| map.at(t), len)
 }
 
 /// B's side of a beat match: its audio, and where the untouched song takes over.

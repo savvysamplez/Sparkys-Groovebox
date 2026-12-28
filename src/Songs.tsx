@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { clock, plural, type Column, type Song, type Sort } from "./engine";
+import { Grow, useArea } from "./Area";
 import { Icon, type IconName } from "./icons";
 
 const ROW = 36;
@@ -14,6 +15,8 @@ type Props = {
   sort: Sort;
   playing: number | null;
   next: number | null;
+  /** Those two are on the DJ decks. */
+  dj: boolean;
   finding: number | null;
   played: Set<number>;
   selected: Set<number>;
@@ -25,6 +28,8 @@ type Props = {
   onQueue: (songs: number[]) => void;
   onDelete: () => void;
   onMenu: (e: MouseEvent, song: Song) => void;
+  /** The mouse went down on a song, which may be the start of dragging it. */
+  onGrab: (e: PointerEvent, song: Song) => void;
   onAddFolder: () => void;
 };
 
@@ -110,7 +115,7 @@ export function Songs(props: Props) {
   };
 
   return (
-    <section className="songs">
+    <section {...useArea("songs", "songs")}>
       <div className="heading">
         <h2 className="showing">
           <span>{props.title}</span>
@@ -128,6 +133,7 @@ export function Songs(props: Props) {
             onKeyDown={(e) => e.key === "Escape" && props.onSearch("")}
           />
         </label>
+        <Grow area="songs" />
       </div>
       <div
         className="scroll"
@@ -166,6 +172,7 @@ export function Songs(props: Props) {
                   pick: (e) => (pick(first + i, e), (cursor.current = first + i)),
                   play: () => props.onPlay(song.id),
                   queue: () => props.onQueue([song.id]),
+                  grab: (e) => props.onGrab(e, song),
                   menu: (e) => {
                     if (!selected.has(song.id)) pick(first + i, { ctrlKey: false, shiftKey: false });
                     props.onMenu(e, song);
@@ -205,8 +212,8 @@ export function Songs(props: Props) {
 type Status = { name: string; icon: IconName; style: string; why?: string } | null;
 
 function statusOf(song: Song, p: Props): Status {
-  if (song.id === p.playing) return { name: "Playing", icon: "live", style: "now" };
-  if (song.id === p.next) return { name: "Next", icon: "next", style: "next" };
+  if (song.id === p.playing) return { name: p.dj ? "Deck 1" : "Playing", icon: "live", style: "now" };
+  if (song.id === p.next) return { name: p.dj ? "Deck 2" : "Next", icon: p.dj ? "live" : "next", style: "next" };
   if (song.missing) return { name: "File missing", icon: "warn", style: "faded", why: "The file isn't where it was" };
   if (song.problem) return { name: "Can't play", icon: "warn", style: "faded", why: song.problem };
   if (song.id === p.finding) return { name: "Finding beats", icon: "wait", style: "muted" };
@@ -220,7 +227,7 @@ type RowProps = {
   index: number;
   status: Status;
   selected: boolean;
-  act: { pick: (e: MouseEvent) => void; play: () => void; queue: () => void; menu: (e: MouseEvent) => void };
+  act: { pick: (e: MouseEvent) => void; play: () => void; queue: () => void; grab: (e: PointerEvent) => void; menu: (e: MouseEvent) => void };
 };
 
 function Row({ song, index, status, selected, act }: RowProps) {
@@ -229,6 +236,7 @@ function Row({ song, index, status, selected, act }: RowProps) {
       className={status?.style ?? ""}
       aria-rowindex={index + 2}
       aria-selected={selected}
+      onPointerDown={(e) => e.button === 0 && !(e.target as HTMLElement).closest("button") && act.grab(e)}
       onClick={act.pick}
       onDoubleClick={act.play}
       onContextMenu={act.menu}

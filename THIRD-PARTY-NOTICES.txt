@@ -231,6 +231,16 @@ names:
 Symphonia (audio file reading), Mozilla Public License 2.0, used unmodified.
 Source: https://github.com/pdeljanov/Symphonia
 
+wasapi (sound from other apps), Copyright (c) 2020 Henrik Enquist, is used under the
+MIT licence, which is written out above. https://github.com/HEnquist/wasapi-rs
+
+plughost (running the user's own plugins), Copyright (c) 2026 plughost contributors,
+and clack, which it uses, Copyright (c) 2021 Adrien Prokopowicz, are used under the same
+MIT licence. https://github.com/emulette/plughost
+It also uses vst3 and clap-sys by Micah Johnston and others, under the MIT or Apache 2.0
+licences, for the VST3 interfaces by Steinberg and the CLAP ones by Alexandre Bique.
+VST is a trademark of Steinberg Media Technologies GmbH. No plugins come with the player.
+
 Tauri, cpal, rubato, rten, ebur128, hound, React and Tailwind CSS are used under
 the MIT or Apache 2.0 licences. The full list of components is in Cargo.lock and
 pnpm-lock.yaml in the project's source.

@@ -154,3 +154,51 @@ fn a_song_plays_and_fades_while_its_beats_are_unknown() {
     rig.wait_playing(ids[0]);
     sleep(Duration::from_millis(50));
 }
+
+#[test]
+fn the_user_moves_and_stretches_a_fade() {
+    let scratch = Scratch::new("fade");
+    let music = scratch.0.join("Music");
+    for (i, bpm) in [120.0, 122.0, 165.0].into_iter().enumerate() {
+        write_song(&music.join(format!("{i}.wav")), bpm, 140, 50.0 + 5.0 * i as f64);
+    }
+    let mut rig = Rig::new(&scratch.0.join("library.db"));
+    let added = rig.library.add(&[music.clone()]).unwrap();
+    assert_eq!(rig.library.add(&[music.join("1.wav")]).unwrap().songs, [added.songs[1]], "a song that's already here is still found");
+    rig.find_all_beats();
+    let ids = rig.order();
+    assert_eq!(added.songs, ids);
+    rig.desk.ask(Ask::Play(ids[0]));
+    rig.wait_playing(ids[0]);
+    rig.slowly = true;
+    let usual = rig.play_until("a mix", |n| n.mix.is_some()).mix.unwrap();
+
+    let fade = |start, length| Ask::Fade { current: ids[0], next: ids[1], start, length };
+    rig.desk.ask(fade(30.0, Some(16.0)));
+    let now = rig.play_until("a stretched fade", |n| n.by_hand && n.mix.as_ref().is_some_and(|m| (m.mix_start - 30.0).abs() < 1.1));
+    let length = |m: &groovebox_engine::mix::Summary| m.mix_end - m.mix_start;
+    assert!((length(now.mix.as_ref().unwrap()) - 16.0).abs() < 1.1);
+    // Moved, it keeps the length it was given.
+    rig.desk.ask(fade(20.0, None));
+    let now = rig.play_until("a moved fade", |n| n.mix.as_ref().is_some_and(|m| (m.mix_start - 20.0).abs() < 1.1));
+    assert!((length(now.mix.as_ref().unwrap()) - 16.0).abs() < 1.1);
+    // One meant for other songs changes nothing.
+    rig.desk.ask(Ask::Fade { current: ids[1], next: ids[2], start: 9.0, length: None });
+    rig.desk.ask(Ask::AutoFade);
+    let now = rig.play_until("the usual fade", |n| !n.by_hand && n.mix.as_ref().is_some_and(|m| m.mix_start > 40.0));
+    assert!((now.mix.unwrap().mix_start - usual.mix_start).abs() < 0.01);
+
+    rig.desk.ask(fade(20.0, Some(8.0)));
+    rig.play_until("an earlier fade", |n| n.mix.as_ref().is_some_and(|m| m.mix_start < 22.0));
+    rig.slowly = false;
+    let now = rig.wait_playing(ids[1]);
+    assert!(!now.by_hand, "the next mix is chosen as usual");
+    // The songs after it are too far apart, so stretching that makes it a fade.
+    rig.play_until("an echo", |n| n.mix.as_ref().is_some_and(|m| m.kind == Kind::EchoOut));
+    rig.slowly = true;
+    rig.desk.ask(Ask::Fade { current: ids[1], next: ids[2], start: 45.0, length: Some(10.0) });
+    rig.play_until("a real fade", |n| n.mix.as_ref().is_some_and(|m| m.kind == Kind::ShortFade));
+    rig.slowly = false;
+    rig.wait_playing(ids[2]);
+    assert!(rig.longest_gap() < 0.35);
+}

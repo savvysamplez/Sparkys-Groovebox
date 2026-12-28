@@ -36,16 +36,25 @@ impl Analyser {
     }
 
     pub fn beats(&mut self, frames: &[Frame]) -> Result<Option<Beats>> {
+        self.at_least(32, frames)
+    }
+
+    /// The same for part of a song, where fewer beats have to do.
+    pub fn beats_of_part(&mut self, frames: &[Frame]) -> Result<Option<Beats>> {
+        self.at_least(12, frames)
+    }
+
+    fn at_least(&mut self, fewest: usize, frames: &[Frame]) -> Result<Option<Beats>> {
         let mono: Vec<f32> = frames.iter().map(|f| (f[0] + f[1]) * 0.5).collect();
         let onsets = onset_strength(&mono);
         let found = self.0.analyze_owned(mono, SAMPLE_RATE)?;
-        Ok(build_grid(&found.beats, &found.downbeats, &onsets))
+        Ok(build_grid(&found.beats, &found.downbeats, &onsets, fewest))
     }
 }
 
-fn build_grid(beats: &[f32], downbeats: &[f32], onsets: &[f32]) -> Option<Beats> {
+fn build_grid(beats: &[f32], downbeats: &[f32], onsets: &[f32], fewest: usize) -> Option<Beats> {
     let raw: Vec<f64> = beats.iter().map(|b| *b as f64).collect();
-    if raw.len() < 32 {
+    if raw.len() < fewest {
         return None;
     }
     let mut gaps: Vec<f64> = raw.windows(2).map(|w| w[1] - w[0]).collect();
@@ -278,6 +287,18 @@ impl Beats {
         let last = self.times.len() - 1;
         let i = (position.floor().max(0.0) as usize).min(last - 1);
         self.times[i] + (position - i as f64) * (self.times[i + 1] - self.times[i])
+    }
+
+    /// The beat position at a time, which is the opposite of `at`.
+    pub fn position(&self, time: f64) -> f64 {
+        let i = self.times.partition_point(|t| *t <= time).clamp(1, self.times.len() - 1) - 1;
+        i as f64 + (time - self.times[i]) / (self.times[i + 1] - self.times[i])
+    }
+
+    /// How long the beat at a beat position is, in seconds.
+    pub fn gap(&self, position: f64) -> f64 {
+        let i = (position.floor().max(0.0) as usize).min(self.times.len() - 2);
+        self.times[i + 1] - self.times[i]
     }
 
     /// Average tempo over `count` beats from beat `from`.

@@ -1,8 +1,10 @@
 // Draws the visuals. This is only loaded when they're first opened.
 
 import butterchurn, { type Preset, type Visualizer } from "butterchurn";
+import { madeBy } from "./create";
 import { engine } from "./engine";
 import { convertMilk } from "./milk";
+import { pictureText } from "./pictures";
 import builtIn from "./visuals.json";
 
 export type Source = "all" | "mine" | "builtIn";
@@ -14,9 +16,14 @@ const MOST_PIXELS = 1600 * 900;
 /** 60 pictures a second, whatever the screen can do. */
 const GAP = 1000 / 60 - 3;
 
+/** What's shown for a picture that's gone. */
+const NOTHING = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
 const fileName = (path: string) => path.replace(/^.*[\\/]/, "").replace(/\.milk$/i, "");
 
 export class Show {
+  /** Told what's showing now, and who made it if that's known. */
+  onShowing: (name: string, by: string) => void = () => {};
   private drawer: Visualizer;
   private sound = new Uint8Array(2048).fill(128);
   private middle = new Uint8Array(1024);
@@ -24,6 +31,10 @@ export class Show {
   private last = 0;
   private timer = 0;
   private stopped = false;
+  /** Only showing the one that's being made. */
+  private single = false;
+  private wanted: string | null = null;
+  private wearing = false;
   private failed = false;
   private choosing = 0;
   private loading: Promise<unknown> = Promise.resolve();
@@ -54,7 +65,8 @@ export class Show {
 
   private size() {
     const ratio = window.devicePixelRatio;
-    const [width, height] = [window.innerWidth * ratio, window.innerHeight * ratio];
+    const box = this.canvas.getBoundingClientRect();
+    const [width, height] = [box.width * ratio, box.height * ratio];
     const shrink = Math.min(1, Math.sqrt(MOST_PIXELS / (width * height)));
     return [Math.max(2, Math.round(width * shrink)), Math.max(2, Math.round(height * shrink))];
   }
@@ -84,17 +96,65 @@ export class Show {
         .then((sound) => (this.sound = new Uint8Array(sound)), () => {})
         .finally(() => (this.asking = false));
     }
+    this.draw();
+  };
+
+  /** Gets a visual ready to show, with the user's picture if it has one. */
+  private async ready(milk: string) {
+    const preset = await convertMilk(milk);
+    const { samplers } = this.drawer.renderer.image;
+    for (const [, name, width, height] of milk.matchAll(/sampler sampler_(pic_\w*?(\d+)x(\d+)_[0-9a-f]{8});/g)) {
+      if (samplers[name]) continue;
+      const data = await pictureText(name);
+      if (!data && this.single) this.say("The picture for this one isn’t in My Visuals any more.");
+      this.drawer.loadExtraImages({ [name]: data ? { data, width: Number(width), height: Number(height) } : { data: NOTHING, width: 1, height: 1 } });
+      for (let waits = 0; !samplers[name] && waits < 100 && !this.stopped; waits++) await new Promise((r) => setTimeout(r, 10));
+    }
+    return preset;
+  }
+
+  private draw() {
     const left = this.sound.subarray(0, 1024);
     const right = this.sound.subarray(1024);
     for (let i = 0; i < 1024; i++) this.middle[i] = (left[i] + right[i]) >> 1;
     try {
       this.drawer.render({ audioLevels: { timeByteArray: this.middle, timeByteArrayL: left, timeByteArrayR: right } });
     } catch {
+      if (this.single) return;
       if (this.showing !== null) this.drop(this.showing);
       this.showing = null;
       void this.next(0);
     }
-  };
+  }
+
+  /** Shows one that's being made. When changes come quickly, only the latest is shown. */
+  async wear(milk: string) {
+    this.single = true;
+    this.wanted = milk;
+    if (this.wearing) return;
+    this.wearing = true;
+    try {
+      while (this.wanted !== null && !this.stopped) {
+        const next: string = this.wanted;
+        this.wanted = null;
+        await this.drawer.loadPreset(await this.ready(next), 0);
+      }
+    } finally {
+      this.wearing = false;
+    }
+  }
+
+  /** A small picture of what's showing. */
+  picture() {
+    this.draw(); // it can only be copied straight after it's drawn
+    const small = document.createElement("canvas");
+    small.width = 200;
+    small.height = 112;
+    const { width, height } = this.canvas;
+    const scale = Math.max(small.width / width, small.height / height);
+    small.getContext("2d")!.drawImage(this.canvas, (small.width - width * scale) / 2, (small.height - height * scale) / 2, width * scale, height * scale);
+    return small.toDataURL("image/jpeg", 0.8);
+  }
 
   /** Chooses which visuals to pick from. */
   from(mine: string[], source: Source) {
@@ -137,7 +197,8 @@ export class Show {
         continue;
       }
       try {
-        const preset = typeof pick === "number" ? (builtIn[pick].preset as unknown as Preset) : await convertMilk(await engine.visual(pick));
+        const text = typeof pick === "string" ? await engine.visual(pick) : "";
+        const preset = typeof pick === "number" ? (builtIn[pick].preset as unknown as Preset) : await this.ready(text);
         if (overtaken()) return;
         // One at a time, so it's clear which one a problem belongs to.
         const load = this.loading.then(() => {
@@ -150,6 +211,7 @@ export class Show {
         if (overtaken()) return;
         if (!this.failed) {
           this.showing = pick;
+          this.onShowing(typeof pick === "number" ? builtIn[pick].name : fileName(pick), madeBy(text));
           return;
         }
       } catch {
