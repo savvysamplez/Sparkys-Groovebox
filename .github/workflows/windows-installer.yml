@@ -27,8 +27,8 @@ jobs:
         with:
           workspaces: src-tauri
       - run: pnpm install --frozen-lockfile
-      - name: Check the mixing
-        run: cargo test --release --locked -p groovebox-engine
+      - name: Check the mixing and the player
+        run: cargo test --release --locked -p groovebox-engine -p groovebox-player
         working-directory: src-tauri
       - name: Build the installer
         run: pnpm tauri build

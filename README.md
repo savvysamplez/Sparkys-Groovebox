@@ -1,30 +1,53 @@
-# Sparky's Groovebox
+# Sparkys Groovebox
 
-A Windows music player that beat matches songs as it goes. This first version is a
-mix test: pick two songs and hear them mixed.
+A Windows music player that beat matches songs as it goes. It works offline, and
+installs from one `setup.exe`.
+
+![The player](mockup.png)
+
+- Drop in folders of songs, with folders inside them. They show straight away.
+- Beats are found in the background, songs that are playing or queued first. The
+  results are kept, so only new and changed songs are ever done again.
+- Each song mixes into the next. **Mix now** brings the next mix forward, and **Skip**
+  changes song at once.
+- Your own lists, search, sorting, and a queue you can drag into order.
+- Shuffle that favours close tempos, repeat, volume, a 5-band equaliser, and media keys.
+- If a beat was found slightly wrong, right-click the song and choose **Fix the beat**.
 
 ## Get the installer
 
 Every push to `main` builds one. On GitHub, open **Actions**, choose the latest
 **Windows installer** run with a green tick, and download **Groovebox-installer** at
-the bottom of the page. Unzip it and run the `setup.exe` inside.
+the bottom of the page. Unzip it and run the `setup.exe` inside. Installing over an
+older version keeps your songs and lists.
 
 The app isn't signed, so Windows may say the publisher is unknown. Choose **More
 info**, then **Run anyway**.
+
+## Good to know
+
+- MP3, FLAC, OGG, M4A/AAC, WAV and AIFF files play. WMA and Opus files don't.
+- Songs longer than 20 minutes are listed but don't play, as whole songs are held in
+  memory. Only the song playing and the next one are ever loaded.
+- Finding beats takes about 15 seconds a song on a 2022 laptop, so a very big library
+  takes hours. It carries on where it left off, and nothing has to wait for it: a song
+  whose beats aren't known yet fades in and out instead.
+- The library is in `%LOCALAPPDATA%\com.savvysamplez.groovebox`. Your music files are
+  never changed.
 
 ## How it works
 
 | Part | Where |
 | --- | --- |
-| Reading songs, finding beats, mixing | `src-tauri/engine` |
-| Window, sound output, saving | `src-tauri/src` |
+| Reading songs, finding beats, mixing, equaliser | `src-tauri/engine` |
+| Library, queue, choosing and loading the next song, sound output | `src-tauri/player` |
+| Window and media keys | `src-tauri/src` |
 | The screen | `src` |
 
-- Songs whose tempos are within the limit are beat matched. The next song's speed
+- Songs whose tempos are within the speed limit are beat matched. The next song's speed
   changes without its pitch changing, the bass swaps over halfway, and the next song
   then eases back to its own speed.
 - Songs further apart echo out, fade or cut instead.
-- MP3, M4A/AAC, FLAC, WAV, AIFF and OGG files work. WMA files don't.
 
 ## Working on it
 
@@ -36,10 +59,10 @@ pnpm install
 pnpm app
 ```
 
-The mixing tests make songs with drums at known times and measure how closely the
-mix lines them up:
+The tests make songs with drums at known times and measure how closely the mix lines
+them up, then run the whole player on a folder of them, listening for gaps:
 
 ```powershell
 cd src-tauri
-cargo test --release -p groovebox-engine
+cargo test --release -p groovebox-engine -p groovebox-player
 ```

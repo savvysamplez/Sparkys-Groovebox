@@ -1,339 +1,397 @@
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { open, save } from "@tauri-apps/plugin-dialog";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { engine, type BigGap, type Mix, type Options, type SongInfo } from "./engine";
+import { open } from "@tauri-apps/plugin-dialog";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Decks } from "./Decks";
+import {
+  engine, plural,
+  type Everything, type List, type ListId, type Now, type Progress, type Song, type Sort, type Sound, type Switches, type View,
+} from "./engine";
+import { Ask, FixBeat, Menu, NewList, type MenuAt, type MenuItem, type Question } from "./Popups";
+import { Queue } from "./Queue";
+import { Side } from "./Side";
+import { Songs } from "./Songs";
+import { Top } from "./Top";
 
-const AUDIO_FILES = ["mp3", "m4a", "aac", "flac", "wav", "ogg", "aif", "aiff"];
-/** How long before the mix "Play the mix" starts. */
-const RUN_UP = 12;
+const collator = new Intl.Collator("en-GB", { sensitivity: "base", numeric: true });
+/** Lower case with no accents, so "beyonce" finds "Beyoncé". */
+const plainText = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-type Slot = { state: "empty" } | { state: "loading"; name: string } | { state: "ready"; song: SongInfo };
+function sorted(songs: Song[], sort: Sort) {
+  if (!sort) return songs;
+  const { column, down } = sort;
+  const way = down ? -1 : 1;
+  return songs.toSorted((a, b) => {
+    const [x, y] = [a[column], b[column]];
+    // Songs without a value go last, whichever way it's sorted.
+    if (!x || !y) return x ? -1 : y ? 1 : 0;
+    return way * (typeof x === "string" ? collator.compare(x, y as string) : x - (y as number));
+  });
+}
 
-const START_OPTIONS: Options = {
-  mixBeats: 16,
-  maxChange: 8,
-  bigGap: "echoOut",
-  nudgeMs: 0,
-  barShiftA: 0,
-  barShiftB: 0,
-};
-
-const clock = (seconds: number) => {
-  const whole = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-};
-const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
-const isAudio = (path: string) => AUDIO_FILES.includes(path.split(".").pop()?.toLowerCase() ?? "");
+type Notice = { id: number; text: string };
 
 export function App() {
-  const [slots, setSlots] = useState<[Slot, Slot]>([{ state: "empty" }, { state: "empty" }]);
-  const [options, setOptions] = useState(START_OPTIONS);
-  const [mix, setMix] = useState<Mix | null>(null);
-  const [now, setNow] = useState({ position: 0, playing: false });
-  const [volume, setVolume] = useState(0.8);
-  const [message, setMessage] = useState<string | null>(null);
+  const [start, setStart] = useState<Everything | null>(null);
+  const [problem, setProblem] = useState("");
+  useEffect(() => {
+    engine.everything().then(setStart, (e) => setProblem(String(e)));
+  }, []);
+  if (problem) return <p className="empty">The song library couldn’t be opened. {problem}</p>;
+  return start && <Player start={start} />;
+}
+
+function Player({ start }: { start: Everything }) {
+  const [songs, setSongs] = useState(() => new Map(start.songs.map((s) => [s.id, s])));
+  const [lists, setLists] = useState(start.lists);
+  const [now, setNow] = useState<Now>(start.now);
+  const [switches, setSwitches] = useState(start.switches);
+  const [sound, setSound] = useState(start.sound);
+  const [view, setView] = useState<View>(start.view ?? { list: null, source: null, sort: null });
+  const [progress, setProgress] = useState<Progress>(start.progress);
+  const [finding, setFinding] = useState<number | null>(null);
+  const [position, setPosition] = useState(0);
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [menu, setMenu] = useState<MenuAt | null>(null);
+  const [question, setQuestion] = useState<Question | null>(null);
+  const [fixing, setFixing] = useState<number | null>(null);
+  const [notices, setNotices] = useState<Notice[]>([]);
   const [dropping, setDropping] = useState(false);
-  const slotsNow = useRef(slots);
-  slotsNow.current = slots;
 
-  const attempt = useCallback(async (job: () => Promise<unknown>) => {
-    try {
-      setMessage(null);
-      await job();
-    } catch (error) {
-      setMessage(String(error));
-    }
+  const say = useCallback((text: string) => {
+    const id = Date.now() + Math.random();
+    setNotices((all) => [...all.filter((n) => n.text !== text), { id, text }].slice(-3));
+    setTimeout(() => setNotices((all) => all.filter((n) => n.id !== id)), 8000);
   }, []);
+  /** Runs something in the engine, and says so if it goes wrong. */
+  const attempt = useCallback(<T,>(work: Promise<T>) => void work.catch((e) => say(String(e))), [say]);
 
-  const loadInto = useCallback(async (slot: 0 | 1, path: string) => {
-    const put = (value: Slot) =>
-      setSlots((old) => (slot === 0 ? [value, old[1]] : [old[0], value]));
-    setMix(null);
-    setMessage(null);
-    put({ state: "loading", name: fileName(path) });
-    try {
-      const song = await engine.loadSong(slot, path);
-      // Corrections belong to the song they were made for.
-      setOptions((o) => (slot === 0 ? { ...o, barShiftA: 0 } : { ...o, barShiftB: 0, nudgeMs: 0 }));
-      put({ state: "ready", song });
-    } catch (error) {
-      put({ state: "empty" });
-      setMessage(`${fileName(path)}: ${error}`);
-    }
-  }, []);
+  // ---- News from the engine ----
 
-  const browse = (slot: 0 | 1) =>
-    attempt(async () => {
-      const path = await open({ filters: [{ name: "Music", extensions: AUDIO_FILES }] });
-      if (path) await loadInto(slot, path);
+  const reload = useCallback(() => {
+    attempt(
+      engine.everything().then((all) => {
+        setSongs(new Map(all.songs.map((s) => [s.id, s])));
+        setLists(all.lists);
+        setProgress(all.progress);
+      }),
+    );
+  }, [attempt]);
+
+  useEffect(() => {
+    let heard = false;
+    const stops = [
+      listen<Now>("now", (e) => ((heard = true), setNow(e.payload))),
+      listen<Song[]>("songs", (e) =>
+        setSongs((old) => {
+          const songs = new Map(old);
+          for (const song of e.payload) songs.set(song.id, song);
+          return songs;
+        }),
+      ),
+      listen("library", reload),
+      listen<{ progress: Progress; finding: number | null }>("beats", (e) => {
+        setProgress(e.payload.progress);
+        setFinding(e.payload.finding);
+      }),
+      listen<string>("notice", (e) => say(e.payload)),
+    ];
+    // Once listening, catch up with anything that changed while the window was opening.
+    void Promise.all(stops).then(() => {
+      reload();
+      attempt(engine.everything().then((all) => heard || setNow(all.now)));
     });
+    return () => stops.forEach((stop) => stop.then((off) => off()));
+  }, [reload, say, attempt]);
 
-  // Dropped files fill the empty slots first.
+  const showing = useRef(now.number);
+  showing.current = now.number;
   useEffect(() => {
-    const listening = getCurrentWebview().onDragDropEvent(async ({ payload }) => {
-      setDropping(payload.type === "enter" || payload.type === "over");
-      if (payload.type !== "drop") return;
-      if (slotsNow.current.some((s) => s.state === "loading")) return;
-      const songs = payload.paths.filter(isAudio);
-      if (songs.length === 0) {
-        setMessage("Drop music files here, such as MP3, M4A, FLAC or WAV. WMA files won't work.");
-        return;
-      }
-      if (songs.length >= 2) {
-        await loadInto(0, songs[0]);
-        await loadInto(1, songs[1]);
-      } else {
-        await loadInto(slotsNow.current[0].state === "empty" ? 0 : 1, songs[0]);
-      }
-    });
-    return () => void listening.then((stop) => stop());
-  }, [loadInto]);
-
-  const [a, b] = slots;
-  const ready = a.state === "ready" && b.state === "ready";
-
-  useEffect(() => {
-    if (!ready) return;
-    let current = true;
-    engine
-      .makeMix(options)
-      .then((made) => current && setMix(made))
-      .catch((error) => current && setMessage(String(error)));
-    return () => {
-      current = false;
-    };
-  }, [ready, a, b, options]);
-
-  useEffect(() => {
-    const timer = setInterval(() => void engine.status().then(setNow, () => {}), 100);
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      engine.position().then(([number, seconds]) => number === showing.current && setPosition(seconds), () => {});
+    }, 150);
     return () => clearInterval(timer);
   }, []);
 
-  const playFrom = (seconds: number) => attempt(() => engine.play(Math.max(0, seconds)));
-  const togglePlay = () =>
-    attempt(() =>
-      now.playing ? engine.pause() : engine.play(mix && now.position >= mix.total - 0.1 ? 0 : null),
-    );
-  const saveClip = () =>
-    attempt(async () => {
-      const path = await save({ defaultPath: "groovebox-mix.wav", filters: [{ name: "WAV audio", extensions: ["wav"] }] });
-      if (path) await engine.saveClip(path);
+  // ---- Lists and order ----
+
+  const songsIn = useCallback(
+    (list: ListId) => {
+      if (list === null) return [...songs.values()];
+      const ids = lists.find((l) => l.id === list)?.songs ?? [];
+      return ids.flatMap((id) => songs.get(id) ?? []);
+    },
+    [songs, lists],
+  );
+  const inView = useMemo(() => sorted(songsIn(view.list), view.sort), [songsIn, view.list, view.sort]);
+  const shown = useMemo(() => {
+    const words = plainText(search).split(/\s+/).filter(Boolean);
+    if (words.length === 0) return inView;
+    return inView.filter((s) => {
+      const text = plainText(`${s.title} ${s.artist}`);
+      return words.every((word) => text.includes(word));
+    });
+  }, [inView, search]);
+
+  const change = useCallback((part: Partial<View>) => {
+    setView((old) => {
+      const view = { ...old, ...part };
+      void engine.saveView(view);
+      return view;
+    });
+  }, []);
+
+  // The engine plays on through the list in the order it's shown.
+  const sentOrder = useRef("");
+  const sendOrder = useCallback((ids: number[]) => {
+    const text = ids.join();
+    if (text === sentOrder.current) return;
+    sentOrder.current = text;
+    void engine.press({ do: "order", songs: ids });
+  }, []);
+  useEffect(() => {
+    const timer = setTimeout(() => sendOrder(sorted(songsIn(view.source), view.sort).map((s) => s.id)), 400);
+    return () => clearTimeout(timer);
+  }, [songsIn, view.source, view.sort, sendOrder]);
+
+  // ---- Actions ----
+
+  const playFromHere = useCallback(() => {
+    change({ source: view.list });
+    sendOrder(inView.map((s) => s.id));
+  }, [change, sendOrder, view.list, inView]);
+  const play = (song: number) => {
+    playFromHere();
+    void engine.press({ do: "play", song });
+  };
+  const toggle = useCallback(() => {
+    if (!now.current && now.queue.length === 0) playFromHere();
+    void engine.press({ do: "toggle" });
+  }, [now.current, now.queue.length, playFromHere]);
+  const queueSongs = (ids: number[], next = false) => void engine.press({ do: "queue", songs: ids, next });
+
+  const add = useCallback(
+    (paths: string[]) => {
+      if (paths.length === 0) return;
+      attempt(
+        engine.addSongs(paths).then((added) => {
+          const parts = [];
+          if (added.new > 0) parts.push(`Added ${plural(added.new, "song")}.`);
+          else if (added.already > 0) parts.push("Those songs are already here.");
+          else if (added.unsupported === 0) parts.push("No songs were found there.");
+          if (added.unsupported > 0) parts.push(`${plural(added.unsupported, "file")} can’t be played here, such as WMA or Opus.`);
+          say(parts.join(" "));
+        }),
+      );
+    },
+    [attempt, say],
+  );
+  const addFolder = () => attempt(open({ directory: true, multiple: true, title: "Add folders of songs" }).then((found) => add(found ?? [])));
+
+  useEffect(() => {
+    const stop = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type === "enter") setDropping(payload.paths.length > 0);
+      if (payload.type === "leave" || payload.type === "drop") setDropping(false);
+      if (payload.type === "drop") add(payload.paths);
+    });
+    return () => void stop.then((off) => off());
+  }, [add]);
+
+  const changeSwitches = (switches: Switches) => {
+    setSwitches(switches);
+    void engine.setSwitches(switches);
+  };
+  // Dragging a slider makes a lot of changes, so only the latest is sent, 25 times a second.
+  const waiting = useRef<{ sound: Sound; timer: number } | null>(null);
+  const changeSound = (sound: Sound) => {
+    setSound(sound);
+    if (waiting.current) {
+      waiting.current.sound = sound;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      attempt(engine.setSound(waiting.current!.sound));
+      waiting.current = null;
+    }, 40);
+    waiting.current = { sound, timer };
+  };
+
+  const newList = (name: string, songs: number[] = []) =>
+    attempt(engine.changeList({ do: "new", name, songs }).then((lists) => (setLists(lists), songs.length === 0 && show(lists[lists.length - 1].id))));
+  const show = (list: ListId) => {
+    change({ list });
+    setSearch("");
+    setSelected(new Set());
+  };
+  const deleteList = (list: List) =>
+    setQuestion({
+      title: `Delete ${list.name}?`,
+      text: "The songs stay in your library.",
+      yes: "Delete list",
+      act: () => {
+        attempt(engine.changeList({ do: "delete", list: list.id }).then(setLists));
+        change({ ...(view.list === list.id && { list: null }), ...(view.source === list.id && { source: null }) });
+      },
     });
 
-  const loading = a.state === "loading" || b.state === "loading";
-  const change = <K extends keyof Options>(key: K, value: Options[K]) =>
-    setOptions((o) => ({ ...o, [key]: value }));
+  const removeSelected = (ids = [...selected]) => {
+    const list = view.list;
+    if (list !== null) {
+      attempt(engine.changeList({ do: "remove", list, songs: ids }).then(setLists));
+      setSelected(new Set());
+      return;
+    }
+    setQuestion({
+      title: `Remove ${ids.length === 1 ? (songs.get(ids[0])?.title ?? "this song") : plural(ids.length, "song")}?`,
+      text: "They’ll go from the library, your lists and the queue. The files stay on your PC.",
+      yes: "Remove",
+      act: () => {
+        attempt(engine.removeSongs(ids));
+        setSelected(new Set());
+      },
+    });
+  };
+
+  const songMenu = (e: MouseEvent, song: Song) => {
+    e.preventDefault();
+    const ids = selected.has(song.id) ? shown.filter((s) => selected.has(s.id)).map((s) => s.id) : [song.id];
+    const items: MenuItem[] = [
+      { name: "Play now", act: () => play(song.id) },
+      { name: "Play next", act: () => queueSongs(ids, true) },
+      { name: "Add to queue", act: () => queueSongs(ids) },
+      "line",
+      { name: "Add to list", heading: true },
+      ...lists
+        .filter((l) => l.id !== view.list)
+        .map((l) => ({ name: l.name, act: () => attempt(engine.changeList({ do: "add", list: l.id, songs: ids }).then(setLists)) })),
+      { name: "New list…", act: () => setListFor(ids) },
+      "line",
+      ...(song.bpm && ids.length === 1 ? [{ name: "Fix the beat…", act: () => setFixing(song.id) }] : []),
+      { name: view.list === null ? "Remove from library…" : "Remove from this list", danger: true, act: () => removeSelected(ids) },
+    ];
+    setMenu({ x: e.clientX, y: e.clientY, items });
+  };
+  /** The songs that a new list is being named for. */
+  const [listFor, setListFor] = useState<number[] | null>(null);
+
+  // ---- Keys that work anywhere in the window ----
+
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      const on = e.target as HTMLElement;
+      if (e.key === "f" && e.ctrlKey) {
+        e.preventDefault();
+        document.getElementById("search")?.focus();
+      } else if (e.key === " " && !on.closest("input, button, select, dialog")) {
+        e.preventDefault();
+        toggle();
+      }
+    };
+    const noMenu = (e: Event) => !(e.target as HTMLElement).closest("input:not([type=range])") && e.preventDefault();
+    window.addEventListener("keydown", keys);
+    window.addEventListener("contextmenu", noMenu);
+    return () => {
+      window.removeEventListener("keydown", keys);
+      window.removeEventListener("contextmenu", noMenu);
+    };
+  }, [toggle]);
+
+  const nameOf = (list: ListId) => (list === null ? "All songs" : (lists.find((l) => l.id === list)?.name ?? "All songs"));
+  const played = useMemo(() => new Set(now.played), [now.played]);
+  const fixed = fixing !== null && songs.get(fixing);
 
   return (
-    <main className={`flex min-h-screen flex-col gap-3 p-3 ${dropping ? "ring-4 ring-inset ring-a" : ""}`}>
-      <header className="flex items-baseline justify-between px-1">
-        <h1 className="text-lg font-semibold">Sparky's Groovebox</h1>
-        <p className="text-quiet">Mix test: pick two songs, or drop them here</p>
-      </header>
-
-      <div className="grid grid-cols-2 gap-3">
-        <SongCard label="FIRST SONG" tone="a" slot={a} busy={loading} onBrowse={() => browse(0)} />
-        <SongCard label="NEXT SONG" tone="b" slot={b} busy={loading} onBrowse={() => browse(1)} />
-      </div>
-
-      {message && (
-        <p role="alert" className="rounded-lg bg-[#4a2024] px-4 py-3 text-[#ffd9dc]">
-          {message}
-        </p>
+    <>
+      <Top
+        now={now}
+        mixing={!!now.mix && position >= now.mix.mixStart}
+        canPlay={!!now.current || now.queue.length > 0 || inView.length > 0}
+        sound={sound}
+        onSound={changeSound}
+        onToggle={toggle}
+      />
+      <Decks now={now} position={position} waiting={[now.current, now.next].some((s) => s && !songs.get(s.id)?.checked)} />
+      <main>
+        <Side
+          songCount={songs.size}
+          lists={lists}
+          showing={view.list}
+          sound={sound}
+          onShow={show}
+          onNewList={newList}
+          onRename={(list, name) => attempt(engine.changeList({ do: "rename", list, name }).then(setLists))}
+          onMenu={(e, list, rename) => {
+            e.preventDefault();
+            setMenu({
+              x: e.clientX,
+              y: e.clientY,
+              items: [
+                { name: "Add all to queue", act: () => queueSongs(sorted(songsIn(list.id), view.sort).map((s) => s.id)) },
+                { name: "Rename", act: rename },
+                { name: "Delete…", danger: true, act: () => deleteList(list) },
+              ],
+            });
+          }}
+          onAddFolder={addFolder}
+          onSound={changeSound}
+        />
+        <Songs
+          title={nameOf(view.list)}
+          songs={shown}
+          listKey={String(view.list)}
+          search={search}
+          sort={view.sort}
+          playing={now.current?.id ?? null}
+          next={now.next?.id ?? null}
+          finding={finding}
+          played={played}
+          selected={selected}
+          libraryEmpty={songs.size === 0}
+          onSearch={setSearch}
+          onSort={(sort) => change({ sort })}
+          onSelect={setSelected}
+          onPlay={play}
+          onQueue={queueSongs}
+          onDelete={removeSelected}
+          onMenu={songMenu}
+          onAddFolder={addFolder}
+        />
+        <Queue
+          now={now}
+          songs={songs}
+          switches={switches}
+          progress={progress}
+          sourceName={songs.size > 0 ? nameOf(view.source) : ""}
+          onSwitches={changeSwitches}
+          onMenu={(e, queued) => {
+            e.preventDefault();
+            setMenu({
+              x: e.clientX,
+              y: e.clientY,
+              items: [
+                { name: "Play next", act: () => engine.press({ do: "move", entry: queued.entry, to: 0 }) },
+                { name: "Remove", act: () => engine.press({ do: "unqueue", entry: queued.entry }) },
+                "line",
+                { name: "Clear the queue", danger: true, act: () => engine.press({ do: "clearQueue" }) },
+              ],
+            });
+          }}
+        />
+      </main>
+      {menu && <Menu menu={menu} onClose={() => setMenu(null)} />}
+      {question && <Ask question={question} onClose={() => setQuestion(null)} />}
+      {listFor && <NewList count={listFor.length} onClose={() => setListFor(null)} onName={(name) => newList(name, listFor)} />}
+      {fixed && (
+        <FixBeat song={fixed} onClose={() => setFixing(null)} onFix={(nudge, barShift) => attempt(engine.fixBeat(fixed.id, nudge, barShift))} />
       )}
-
-      {ready && mix ? (
-        <>
-          <section className="flex flex-col gap-4 rounded-xl bg-panel p-4">
-            <div>
-              <h2 className="text-xl font-semibold">{headline(mix)}</h2>
-              <p className="text-quiet">{detail(mix, options)}</p>
-            </div>
-            <Timeline mix={mix} position={now.position} onSeek={(s) => void engine.seek(s)} />
-            <div className="flex flex-wrap items-center gap-2">
-              <button className="min-h-11 rounded-lg bg-ink px-6 font-bold text-ground" onClick={() => playFrom(mix.mixStart - RUN_UP)}>
-                Play the mix
-              </button>
-              <Button onClick={togglePlay}>{now.playing ? "Pause" : "Play"}</Button>
-              <Button onClick={() => playFrom(0)}>From the start</Button>
-              <Button onClick={saveClip}>Save this mix</Button>
-              <label className="ml-auto flex items-center gap-2 text-quiet">
-                Volume
-                <input
-                  type="range" min={0} max={1} step={0.01} value={volume} className="w-32 accent-a"
-                  onChange={(e) => {
-                    setVolume(+e.target.value);
-                    void engine.setVolume(+e.target.value);
-                  }}
-                />
-              </label>
-            </div>
-          </section>
-
-          <div className="grid grid-cols-2 gap-3">
-            <section className="flex flex-col gap-3 rounded-xl bg-panel p-4">
-              <h2 className="font-semibold">Mix settings</h2>
-              <Choice label="Mix length" value={options.mixBeats} onChange={(v) => change("mixBeats", +v)}
-                choices={[[8, "8 beats"], [16, "16 beats"], [32, "32 beats"], [64, "64 beats"]]} />
-              <Choice label="Max speed change" value={options.maxChange} onChange={(v) => change("maxChange", +v)}
-                choices={[[4, "4%"], [8, "8%"], [12, "12%"]]} />
-              <Choice label="If tempos are too far apart" value={options.bigGap} onChange={(v) => change("bigGap", v as BigGap)}
-                choices={[["echoOut", "Echo out"], ["shortFade", "Short fade"], ["cut", "Straight cut"]]} />
-            </section>
-            <section className="flex flex-col gap-3 rounded-xl bg-panel p-4">
-              <h2 className="font-semibold">Beat fix</h2>
-              {mix.kind === "beatMatch" ? (
-                <>
-                  <Row label={`Next song's drums${options.nudgeMs ? `: ${Math.abs(options.nudgeMs)} ms ${options.nudgeMs > 0 ? "earlier" : "later"}` : ""}`}>
-                    <Button onClick={() => change("nudgeMs", options.nudgeMs + 5)}>Earlier</Button>
-                    <Button onClick={() => change("nudgeMs", options.nudgeMs - 5)}>Later</Button>
-                  </Row>
-                  <Row label="Bar starts on the wrong beat">
-                    <Button onClick={() => change("barShiftA", (options.barShiftA + 1) % 4)}>Shift first</Button>
-                    <Button onClick={() => change("barShiftB", (options.barShiftB + 1) % 4)}>Shift next</Button>
-                  </Row>
-                  <Row label="Undo these fixes">
-                    <Button onClick={() => setOptions((o) => ({ ...o, nudgeMs: 0, barShiftA: 0, barShiftB: 0 }))}>Reset</Button>
-                  </Row>
-                </>
-              ) : (
-                <p className="text-quiet">Only needed when two songs are beat matched.</p>
-              )}
-            </section>
-          </div>
-        </>
-      ) : (
-        <section className="flex flex-1 items-center justify-center rounded-xl border-2 border-dashed border-line p-8 text-center text-quiet">
-          {loading
-            ? "Listening for the beats. Each song only takes a moment."
-            : ready
-              ? "Making the mix"
-              : "Choose two songs to hear how they mix. Two dance tracks with similar tempos are a good first try."}
-        </section>
-      )}
-    </main>
-  );
-}
-
-function headline(mix: Mix) {
-  switch (mix.kind) {
-    case "beatMatch":
-      return "Beat matched";
-    case "echoOut":
-      return "Echo out, then the next song drops in";
-    case "shortFade":
-      return "Short fade";
-    case "cut":
-      return "Straight cut";
-  }
-}
-
-function detail(mix: Mix, options: Options) {
-  if (mix.bpmA === null || mix.bpmB === null || mix.change === null) {
-    return "One of these songs has no steady beat, so they fade instead.";
-  }
-  const tempos = `${mix.bpmA.toFixed(1)} BPM into ${mix.bpmB.toFixed(1)} BPM.`;
-  const amount = `${Math.abs(mix.change).toFixed(1)}%`;
-  if (mix.kind === "beatMatch") {
-    if (Math.abs(mix.change) < 0.05) return `${tempos} No speed change is needed.`;
-    return `${tempos} The next song plays ${amount} ${mix.change > 0 ? "faster" : "slower"} during the mix, then eases back.`;
-  }
-  if (Math.abs(mix.change) <= options.maxChange) {
-    return `${tempos} The next song is too short to beat match with a mix this long.`;
-  }
-  return `${tempos} Matching them would need a ${amount} speed change, which is over your ${options.maxChange}% limit.`;
-}
-
-function SongCard(props: { label: string; tone: "a" | "b"; slot: Slot; busy: boolean; onBrowse: () => void }) {
-  const { slot, tone } = props;
-  const colour = tone === "a" ? "text-a" : "text-b";
-  const song = slot.state === "ready" ? slot.song : null;
-  const title = song ? song.title : slot.state === "loading" ? slot.name : "No song yet";
-  return (
-    <section className="flex min-w-0 flex-col gap-3 rounded-xl bg-panel p-4">
-      <div className="flex justify-between gap-3">
-        <div className="min-w-0">
-          <p className={`text-xs font-bold ${colour}`}>{props.label}</p>
-          <h2 className="truncate text-xl font-semibold" title={title}>{title}</h2>
-          <p className="text-quiet">
-            {song
-              ? `${clock(song.seconds)} long, analysed in ${song.took.toFixed(1)} seconds`
-              : slot.state === "loading" ? "Finding the beats…" : "MP3, M4A, FLAC, WAV or OGG"}
-          </p>
-        </div>
-        {song && (
-          <div className="shrink-0 text-right">
-            <p className="text-2xl font-bold">{song.bpm ? song.bpm.toFixed(1) : "None"}</p>
-            <p className="text-quiet">BPM</p>
-          </div>
-        )}
-      </div>
-      <div aria-hidden className={`flex h-16 items-center gap-px ${colour}`}>
-        {(song?.waveform ?? Array<number>(160).fill(0.03)).map((height, i) => (
-          <div key={i} className={`min-w-0 flex-1 bg-current ${song ? "" : "opacity-40"} ${slot.state === "loading" ? "motion-safe:animate-pulse" : ""}`}
-            style={{ height: `${Math.max(3, height * 100)}%` }} />
+      {dropping && <div className="dropping">Drop to add these songs</div>}
+      <div className="notices" role="status">
+        {notices.map((n) => (
+          <p key={n.id}>{n.text}</p>
         ))}
       </div>
-      <Button onClick={props.onBrowse} disabled={props.busy}>{song ? "Change song" : "Choose a song"}</Button>
-    </section>
-  );
-}
-
-function Timeline({ mix, position, onSeek }: { mix: Mix; position: number; onSeek: (seconds: number) => void }) {
-  const percent = (seconds: number) => `${(Math.min(seconds, mix.total) / mix.total) * 100}%`;
-  const place =
-    position < mix.mixStart ? `First song, mix starts in ${clock(mix.mixStart - position + 0.99)}`
-    : position < mix.mixEnd ? "Mixing now"
-    : position < mix.settled ? "Next song, easing back to its own speed"
-    : "Next song";
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="relative h-8">
-        <div aria-hidden className="absolute inset-x-0 inset-y-1.5 overflow-hidden rounded bg-b/50">
-          <div className="absolute inset-y-0 left-0 bg-a/60" style={{ width: percent(mix.mixStart) }} />
-          <div className="absolute inset-y-0 bg-ink" style={{ left: percent(mix.mixStart), width: `max(4px, calc(${percent(mix.mixEnd)} - ${percent(mix.mixStart)}))` }} />
-        </div>
-        <div aria-hidden className="pointer-events-none absolute inset-y-0 w-1 -translate-x-1/2 rounded bg-ink ring-2 ring-ground" style={{ left: percent(position) }} />
-        <input type="range" aria-label="Position" aria-valuetext={`${clock(position)} of ${clock(mix.total)}`} min={0} max={mix.total} step={0.1} value={Math.min(position, mix.total)}
-          onChange={(e) => onSeek(+e.target.value)}
-          className="absolute inset-0 h-full w-full cursor-pointer opacity-0 focus-visible:opacity-30" />
-      </div>
-      <div className="flex justify-between text-quiet tabular-nums">
-        <span>{clock(position)}</span>
-        <span>{place}</span>
-        <span>{clock(mix.total)}</span>
-      </div>
-    </div>
-  );
-}
-
-function Button(props: { onClick: () => void; disabled?: boolean; children: ReactNode }) {
-  return (
-    <button {...props} className="min-h-11 rounded-lg border border-line px-4 enabled:hover:bg-white/5 disabled:opacity-50" />
-  );
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span>{label}</span>
-      <div className="flex shrink-0 gap-2">{children}</div>
-    </div>
-  );
-}
-
-function Choice(props: { label: string; value: string | number; choices: [string | number, string][]; onChange: (value: string) => void }) {
-  return (
-    <label className="flex items-center justify-between gap-3">
-      {props.label}
-      <span className="relative shrink-0">
-      <select value={props.value} onChange={(e) => props.onChange(e.target.value)} className="min-h-11 w-36 appearance-none rounded-lg border border-line bg-ground px-3">
-        {props.choices.map(([value, text]) => (
-          <option key={value} value={value}>{text}</option>
-        ))}
-      </select>
-      <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-quiet">▾</span>
-      </span>
-    </label>
+    </>
   );
 }

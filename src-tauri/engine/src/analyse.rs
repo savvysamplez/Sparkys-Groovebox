@@ -16,7 +16,7 @@ type Model = <RtenRuntime as beat_this::Runtime>::Model;
 pub struct Analyser(BeatThis<Model>);
 
 /// An unbroken run of beats, as times in seconds.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Beats {
     pub times: Vec<f64>,
     /// Beats in a bar: 3 or 4.
@@ -247,6 +247,32 @@ fn find_bars(times: &[f64], downbeats: &[f32]) -> (usize, Vec<bool>) {
 }
 
 impl Beats {
+    /// Packs the beats up small, to save them.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut bytes = vec![self.per_bar as u8];
+        bytes.extend(self.bpm.to_le_bytes());
+        for (time, is_bar) in self.times.iter().zip(&self.is_bar) {
+            bytes.extend(time.to_le_bytes());
+            bytes.push(*is_bar as u8);
+        }
+        bytes
+    }
+
+    /// `None` when the saved beats are damaged, so they need finding again.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Beats> {
+        let number = |b: &[u8]| Some(f64::from_le_bytes(b.try_into().ok()?));
+        let (per_bar, rest) = bytes.split_first()?;
+        let (bpm, rest) = (number(rest.get(..8)?)?, rest.get(8..)?);
+        let times: Vec<f64> = rest.chunks_exact(9).map(|b| number(&b[..8])).collect::<Option<_>>()?;
+        let is_bar = rest.chunks_exact(9).map(|b| b[8] != 0).collect();
+        let sound = rest.len() % 9 == 0
+            && times.len() >= 32
+            && times.windows(2).all(|w| w[0] < w[1])
+            && matches!(per_bar, 3 | 4)
+            && bpm > 0.0;
+        sound.then_some(Beats { times, per_bar: *per_bar as usize, is_bar, bpm })
+    }
+
     /// The time of a beat position, which can fall between two beats or past either end.
     pub fn at(&self, position: f64) -> f64 {
         let last = self.times.len() - 1;

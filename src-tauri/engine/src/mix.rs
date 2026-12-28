@@ -41,6 +41,10 @@ pub struct Options {
     /// Moves the first beat of the bar, in beats.
     pub bar_shift_a: usize,
     pub bar_shift_b: usize,
+    /// The join can't start before this time in A, because it has already played.
+    pub not_before: f64,
+    /// Start at the next good bar instead of near the end of A.
+    pub soon: bool,
 }
 
 impl Default for Options {
@@ -52,6 +56,8 @@ impl Default for Options {
             nudge_ms: 0.0,
             bar_shift_a: 0,
             bar_shift_b: 0,
+            not_before: 0.0,
+            soon: false,
         }
     }
 }
@@ -87,7 +93,8 @@ pub struct Summary {
 /// The finished result: A, then the join, then the rest of B.
 pub struct Timeline {
     a: Arc<Song>,
-    b: Arc<Song>,
+    /// `None` when A plays to its end with nothing after it.
+    b: Option<Arc<Song>>,
     a_until: usize,
     join: Vec<Frame>,
     b_from: usize,
@@ -96,7 +103,39 @@ pub struct Timeline {
 
 impl Timeline {
     pub fn len(&self) -> usize {
-        self.a_until + self.join.len() + (self.b.frames.len() - self.b_from)
+        self.a_until + self.join.len() + self.b.as_ref().map_or(0, |b| b.frames.len() - self.b_from)
+    }
+
+    /// One song on its own.
+    pub fn solo(song: Arc<Song>) -> Self {
+        let total = song.seconds();
+        let summary = Summary {
+            kind: Kind::Cut,
+            bpm_a: song.beats.as_ref().map(|b| b.bpm),
+            bpm_b: None,
+            change: None,
+            mix_start: total,
+            mix_end: total,
+            settled: total,
+            total,
+            b_start: 0.0,
+        };
+        Self { a_until: song.frames.len(), a: song, b: None, join: Vec::new(), b_from: 0, summary }
+    }
+
+    /// The frame where A stops being untouched.
+    pub fn join_from(&self) -> usize {
+        self.a_until
+    }
+
+    /// The frame from where only B plays, untouched.
+    pub fn b_alone_from(&self) -> usize {
+        self.a_until + self.join.len()
+    }
+
+    /// Where B is, in frames of its own, once it plays alone. Before that it's close.
+    pub fn b_position(&self, at: usize) -> usize {
+        (at + self.b_from).saturating_sub(self.b_alone_from())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -105,19 +144,20 @@ impl Timeline {
 
     pub fn frame(&self, i: usize) -> Frame {
         if i < self.a_until {
-            return self.a.frames[i];
+            return self.a.frames.get(i).copied().unwrap_or_default();
         }
         let i = i - self.a_until;
         if let Some(frame) = self.join.get(i) {
             return *frame;
         }
-        self.b.frames.get(self.b_from + i - self.join.len()).copied().unwrap_or_default()
+        let b = self.b.as_ref().and_then(|b| b.frames.get(self.b_from + i - self.join.len()));
+        b.copied().unwrap_or_default()
     }
 
     fn new(a: Arc<Song>, b: Arc<Song>, a_until: usize, mut join: Vec<Frame>, b_from: usize, mut summary: Summary) -> Self {
         dsp::limit(&mut join, 0.98);
         let b_from = b_from.min(b.frames.len());
-        let mut timeline = Self { a, b, a_until, join, b_from, summary: summary.clone() };
+        let mut timeline = Self { a, b: Some(b), a_until, join, b_from, summary: summary.clone() };
         summary.total = timeline.len() as f64 / RATE;
         timeline.summary = summary;
         timeline
@@ -146,12 +186,14 @@ pub fn mix(a: Arc<Song>, b: Arc<Song>, options: &Options) -> Timeline {
     let beats_a = a.beats.as_ref().map(|x| x.adjusted(0.0, options.bar_shift_a));
     let beats_b = b.beats.as_ref().map(|x| x.adjusted(options.nudge_ms, options.bar_shift_b));
     let (Some(beats_a), Some(beats_b)) = (beats_a, beats_b) else {
-        return short_fade(a, b, None, None);
+        return fade_without_beats(a, b, options);
     };
 
     let count = options.mix_beats.clamp(4, 64);
+    let Some((start_a, count)) = choose_out_point(&a, &beats_a, count, options) else {
+        return fade_without_beats(a, b, options);
+    };
     let start_b = find_in_point(&b, &beats_b, count);
-    let start_a = find_out_point(&a, &beats_a, count);
     let bpm_a = beats_a.bpm_over(start_a, count);
     let bpm_b = beats_b.bpm_over(start_b, count);
 
@@ -175,10 +217,24 @@ pub fn mix(a: Arc<Song>, b: Arc<Song>, options: &Options) -> Timeline {
             BigGap::EchoOut => echo_out(a, b, &plan),
             BigGap::Cut => cut(a, b, &plan),
             BigGap::ShortFade => {
-                short_fade(a, b, Some(&plan), Some(plan.beats_b.times[plan.start_b]))
+                let (from, b_from) = (plan.beats_a.times[plan.start_a], plan.beats_b.times[plan.start_b]);
+                fade(a, b, Some(&plan), from, b_from, FADE)
             }
         }
     }
+}
+
+/// An ordinary crossfade, for when there are no beats to match.
+fn fade_without_beats(a: Arc<Song>, b: Arc<Song>, options: &Options) -> Timeline {
+    let from = if options.soon { options.not_before } else { (a.ends - FADE).max(options.not_before) };
+    let b_from = b.starts;
+    fade(a, b, None, from, b_from, FADE)
+}
+
+/// Leaves A at once, with a fade just long enough to sound deliberate.
+pub fn skip(a: Arc<Song>, b: Arc<Song>, from: f64) -> Timeline {
+    let b_from = b.starts;
+    fade(a, b, None, from, b_from, 0.4)
 }
 
 struct Plan {
@@ -206,6 +262,23 @@ impl Plan {
             b_start: self.beats_b.times[self.start_b],
         }
     }
+}
+
+/// Where the join starts in A, and how many beats it can last there. `None` when A has
+/// too little left for even one bar.
+fn choose_out_point(song: &Song, beats: &Beats, count: usize, options: &Options) -> Option<(usize, usize)> {
+    let usual = find_out_point(song, beats, count);
+    if !options.soon && beats.times[usual] >= options.not_before {
+        return Some((usual, count));
+    }
+    let end = beats.times.partition_point(|t| *t <= song.ends + 0.1).max(1) - 1;
+    let ahead = beats.times.partition_point(|t| *t < options.not_before);
+    let bars: Vec<usize> = (ahead..end).filter(|i| beats.is_bar[*i]).take(4).collect();
+    let good = bars.iter().find(|i| **i + count <= end && beats.is_steady(**i, count));
+    let start = *good.or(bars.first())?;
+    // Close to the end of A, a shorter mix is better than none.
+    let room = (end - start) / 4 * 4;
+    (room >= 4).then_some((start, count.min(room)))
 }
 
 /// The latest bar in A that leaves room for the whole mix before the song winds down,
@@ -412,11 +485,13 @@ fn cut(a: Arc<Song>, b: Arc<Song>, plan: &Plan) -> Timeline {
     Timeline::new(a, b, a_until, join, b_begin + fade, summary)
 }
 
-/// An ordinary crossfade, also used when a song has no steady beat to match.
-fn short_fade(a: Arc<Song>, b: Arc<Song>, plan: Option<&Plan>, b_start: Option<f64>) -> Timeline {
-    let length = 4.0;
-    let a_until = frames(plan.map_or(a.ends - length, |p| p.beats_a.times[p.start_a]));
-    let b_begin = frames(b_start.unwrap_or(b.starts) - 0.02);
+/// Seconds that an ordinary crossfade lasts.
+const FADE: f64 = 4.0;
+
+/// Fades A out from `from` seconds while B fades in from `b_start` seconds.
+fn fade(a: Arc<Song>, b: Arc<Song>, plan: Option<&Plan>, from: f64, b_start: f64, length: f64) -> Timeline {
+    let a_until = frames(from).min(a.frames.len());
+    let b_begin = frames(b_start - 0.02);
     let mut join = vec![[0.0f32; 2]; frames(length)];
     let len = join.len() as f64;
     let turn = |i: usize| i as f64 / len * FRAC_PI_2;

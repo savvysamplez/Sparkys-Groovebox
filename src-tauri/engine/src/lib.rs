@@ -1,9 +1,11 @@
-//! The Groovebox mixing engine: load a song, find its beats, and mix two songs.
+//! The Groovebox mixing engine: load a song, find its beats, and mix songs together.
 //! It knows nothing about the window or the sound card, so it can be tested alone.
 
 pub mod analyse;
+pub mod deck;
 pub mod decode;
 pub mod dsp;
+pub mod eq;
 pub mod mix;
 pub mod song;
 

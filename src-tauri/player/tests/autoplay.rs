@@ -1,0 +1,156 @@
+//! Runs the whole player on made-up songs, listening to what comes out.
+
+mod common;
+
+use std::{thread::sleep, time::Duration};
+
+use common::{write_song, Rig, Scratch};
+use groovebox_engine::mix::Kind;
+use groovebox_player::{choose::Switches, dj::Ask};
+
+#[test]
+fn plays_a_folder_from_start_to_finish() {
+    let scratch = Scratch::new("autoplay");
+    let music = scratch.0.join("Music");
+    write_song(&music.join("1 First.wav"), 120.0, 90, 55.0);
+    write_song(&music.join("Inside/2 Second.wav"), 124.0, 90, 61.7);
+    write_song(&music.join("Inside/Deeper/3 Third.wav"), 160.0, 100, 65.4);
+    let database = scratch.0.join("library.db");
+    let mut rig = Rig::new(&database);
+    assert_eq!(rig.library.add(&[music]).unwrap().new, 3);
+    rig.find_all_beats();
+    let ids = rig.order();
+    assert_eq!(ids.len(), 3);
+
+    rig.desk.ask(Ask::Play(ids[0]));
+    rig.wait_playing(ids[0]);
+    let now = rig.play_until("the first mix", |n| n.mix.is_some());
+    assert_eq!(now.next.unwrap().id, ids[1]);
+    assert_eq!(now.mix.unwrap().kind, Kind::BeatMatch);
+
+    rig.wait_playing(ids[1]);
+    let now = rig.play_until("the second mix", |n| n.mix.is_some());
+    assert_eq!(now.next.unwrap().id, ids[2]);
+    assert_eq!(now.mix.unwrap().kind, Kind::EchoOut, "124 to 160 is too far to match");
+
+    rig.wait_playing(ids[2]);
+    let now = rig.play_until("the end", |n| !n.playing);
+    assert_eq!(now.played, ids);
+    let gap = rig.longest_gap();
+    println!("longest gap {gap} s in {:.0} s of sound", rig.heard.len() as f64 / 44100.0);
+    assert!(gap < 0.35, "{gap} seconds of silence");
+    assert!(rig.notices.lock().unwrap().is_empty(), "{:?}", rig.notices);
+}
+
+#[test]
+fn queue_mix_now_skip_and_restart() {
+    let scratch = Scratch::new("queue");
+    let music = scratch.0.join("Music");
+    for (i, bpm) in [120.0, 122.0, 125.0, 118.0, 121.0].into_iter().enumerate() {
+        write_song(&music.join(format!("{i}.wav")), bpm, 100, 50.0 + 5.0 * i as f64);
+    }
+    let database = scratch.0.join("library.db");
+    let ids;
+    {
+        let mut rig = Rig::new(&database);
+        rig.library.add(&[music]).unwrap();
+        rig.find_all_beats();
+        ids = rig.order();
+        rig.desk.ask(Ask::Play(ids[0]));
+        rig.wait_playing(ids[0]);
+        rig.play_until("a mix into the next in the list", |n| n.mix.is_some() && n.next.as_ref().unwrap().id == ids[1]);
+
+        // Queued songs go first, even after the next song was already planned.
+        rig.desk.ask(Ask::Queue { songs: vec![ids[3], ids[2], ids[4]], next: false });
+        let now = rig.play_until("the queued song", |n| n.mix.is_some() && n.next.as_ref().unwrap().id == ids[3]);
+        assert_eq!(now.queue.len(), 3);
+        // Dragging another song to the top changes what's next.
+        rig.desk.ask(Ask::Move { entry: now.queue[1].entry, to: 0 });
+        rig.play_until("the new first in the queue", |n| n.mix.is_some() && n.next.as_ref().unwrap().id == ids[2]);
+
+        // Mix now starts within a couple of bars.
+        let from = rig.desk.position().1;
+        rig.slowly = true;
+        rig.desk.ask(Ask::MixNow);
+        let now = rig.play_until("an early mix", |n| n.mix.as_ref().is_some_and(|m| m.mix_start < from + 12.0));
+        assert_eq!(now.mix.unwrap().kind, Kind::BeatMatch);
+        rig.slowly = false;
+        let now = rig.wait_playing(ids[2]);
+        assert_eq!(now.queue.iter().map(|q| q.id).collect::<Vec<_>>(), [ids[3], ids[4]]);
+
+        // Skip goes to the next in the queue almost at once.
+        rig.play_until("the next to load", |n| n.mix.is_some());
+        let before = rig.heard.len();
+        rig.slowly = true;
+        rig.desk.ask(Ask::Skip);
+        rig.wait_playing(ids[3]);
+        rig.slowly = false;
+        let took = (rig.heard.len() - before) as f64 / 44100.0;
+        assert!(took < 2.5, "skipping took {took} seconds");
+
+        // So does double-clicking a song, even just after pressing Skip.
+        rig.play_until("the next to load", |n| n.mix.is_some());
+        let before = rig.heard.len();
+        rig.slowly = true;
+        rig.desk.ask(Ask::Skip);
+        rig.play_until("a moment", |_| true);
+        rig.desk.ask(Ask::Play(ids[1]));
+        rig.wait_playing(ids[1]);
+        rig.desk.ask(Ask::Play(ids[3]));
+        rig.wait_playing(ids[3]);
+        rig.slowly = false;
+        let took = (rig.heard.len() - before) as f64 / 44100.0;
+        assert!(took < 5.0, "playing two songs took {took} seconds");
+        assert!(rig.longest_gap() < 0.35, "{} seconds of silence", rig.longest_gap());
+
+        rig.play_until("some of the song", |n| n.mix.is_some());
+        rig.desk.ask(Ask::Seek { number: rig.now().number, seconds: 20.0 });
+        let desk = rig.desk.clone();
+        rig.play_until("the jump", |_| desk.position().1 > 21.0);
+        rig.desk.ask(Ask::Pause);
+        rig.play_until("the pause", |n| !n.playing);
+        rig.finder.stop();
+    }
+    // Close the app and open it again: same song, same place, same queue.
+    let mut rig = Rig::new(&database);
+    let now = rig.play_until("the last song", |n| n.current.is_some() && n.number > 0);
+    assert!(!now.playing, "it waits for the user to press play");
+    assert_eq!(now.current.unwrap().id, ids[3]);
+    assert_eq!(now.queue.iter().map(|q| q.id).collect::<Vec<_>>(), [ids[4]]);
+    let place = rig.desk.position().1;
+    assert_eq!(now.played, [ids[3]]);
+    assert!((20.9..24.0).contains(&place), "carried on at {place}");
+    rig.desk.ask(Ask::Resume);
+    rig.wait_playing(ids[4]);
+    assert!(rig.now().queue.is_empty());
+}
+
+#[test]
+fn a_song_plays_and_fades_while_its_beats_are_unknown() {
+    let scratch = Scratch::new("early");
+    let music = scratch.0.join("Music");
+    write_song(&music.join("a.wav"), 120.0, 60, 55.0);
+    write_song(&music.join("b.wav"), 123.0, 60, 61.0);
+    std::fs::write(music.join("c.mp3"), "this isn't music").unwrap();
+    let mut rig = Rig::new(&scratch.0.join("library.db"));
+    rig.finder.stop(); // so no beats are ever found
+    rig.library.add(&[music]).unwrap();
+    let ids = rig.order();
+    rig.desk.ask(Ask::Queue { songs: vec![ids[2], ids[1]], next: false });
+    rig.desk.ask(Ask::Play(ids[0]));
+    rig.wait_playing(ids[0]);
+    // The damaged song is reported, and the one after it takes its place.
+    let now = rig.play_until("the good song", |n| n.mix.is_some());
+    assert_eq!(now.next.unwrap().id, ids[1]);
+    assert_eq!(now.mix.unwrap().kind, Kind::ShortFade);
+    assert_eq!(rig.notices.lock().unwrap().len(), 1);
+    assert!(rig.library.song(ids[2]).unwrap().unwrap().problem.is_some());
+    rig.wait_playing(ids[1]);
+    rig.play_until("the end", |n| !n.playing);
+    assert!(rig.longest_gap() < 0.35, "{} seconds of silence", rig.longest_gap());
+    // Repeat starts again, though every song has been played.
+    rig.desk.ask(Ask::Switches(Switches { repeat: true, ..Switches::default() }));
+    rig.desk.ask(Ask::Resume);
+    rig.wait_playing(ids[0]);
+    sleep(Duration::from_millis(50));
+}
