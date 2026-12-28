@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Segoe UI", system-ui, sans-serif;
+  --color-ground: #111317;
+  --color-panel: #1a1d23;
+  --color-line: #4a505c;
+  --color-ink: #eef0f4;
+  --color-quiet: #a9b0bd;
+  --color-a: #7cbcff;
+  --color-b: #ffb066;
+}
+
+/* Dark dropdowns and scrollbars. */
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-ground);
+  color: var(--color-ink);
+  font-size: 14px;
+  user-select: none;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-a);
+  outline-offset: 2px;
+}

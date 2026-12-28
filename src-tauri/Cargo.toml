@@ -1,0 +1,30 @@
+[package]
+name = "sparkys-groovebox"
+version = "0.1.0"
+description = "Beat-matched music player"
+edition = "2021"
+publish = false
+
+[workspace]
+members = ["engine"]
+resolver = "2"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+anyhow = "1"
+cpal = "0.18"
+groovebox-engine = { path = "engine" }
+hound = "3.5"
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2.13", features = [] }
+tauri-plugin-dialog = "2.9"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# Beat analysis is unusably slow without optimisation, so dev builds optimise too.
+[profile.dev]
+opt-level = 2
