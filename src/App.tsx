@@ -379,6 +379,7 @@ function Player({ start }: { start: Everything }) {
   const addFolder = () => attempt(open({ directory: true, multiple: true, title: "Add folders of songs" }).then((found) => add(found ?? [])));
 
   const openVisuals = useCallback(() => attempt(engine.openVisuals()), [attempt]);
+  const visualsOpen = windows.includes("visuals");
   const make = useCallback(() => {
     attempt(engine.visuals().then(setVisuals));
     setMaking(true);
@@ -1026,6 +1027,8 @@ function Player({ start }: { start: Everything }) {
       ) : (
         <div className={big ? "player filled" : "player"} inert={making}>
           <Top
+            visuals={visualsOpen}
+            onVisuals={() => (visualsOpen ? void emitTo("visuals", "close-visuals") : openVisuals())}
             now={now}
             outside={outside}
             notOurs={notOurs}

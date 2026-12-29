@@ -114,7 +114,7 @@ installs from one `setup.exe`.
 - **Theme**, at the top of Options, changes how the whole app looks. Pick one of seven, or make your own
   from three colours and three sliders: contrast, colour and corners. **Every colour** has the rest.
   Writing is kept easy to read. Save yours under a name, or open one that a friend has sent you.
-- **Visuals** opens a window of Milkdrop visuals that move to the music. There are 828
+- **Visualiser**, the kaleidoscope button at the top, opens a window of Milkdrop visuals that move to the music. There are 828
   built in, sorted into 13 categories. **Which visuals**, or a right-click, picks one of those, such as
   Fractal or Hypnotic, or shows them all. You can drop in your own `.milk` files too.
   A right-click also sets how long each one stays, from 30 seconds to the whole song.

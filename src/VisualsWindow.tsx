@@ -64,6 +64,7 @@ export function VisualsWindow() {
       listen<Now>("now", (e) => setNow(e.payload)),
       listen<Outside>("outside", (e) => setOutside(e.payload)),
       listen<Showing>("visuals-showing", (e) => setShowing(e.payload)),
+      listen("close-visuals", close),
       getCurrentWebview().onDragDropEvent(({ payload }) => {
         if (payload.type === "enter") setDropping(payload.paths.length > 0);
         if (payload.type === "leave" || payload.type === "drop") setDropping(false);

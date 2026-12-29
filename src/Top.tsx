@@ -4,7 +4,7 @@ import { SpaceKey } from "./Area";
 import { Icon, Logo } from "./icons";
 import { ONLY_OURS } from "./Bands";
 import { Meter } from "./Meter";
-import { tip } from "./Tip";
+import { tip, Tool } from "./Tip";
 import { turnedTo, useTurn } from "./turning";
 
 type CatchProps = { onGrab: () => void; /** Which other apps play through the Groovebox. */ cable: Cable; onCable: () => void };
@@ -25,12 +25,12 @@ export function Catch({ cable, onGrab, onCable, word = "Grab" }: CatchProps & { 
   );
 }
 
-type Props = CatchProps & { now: Now; outside: Outside; /** What's playing isn't the Groovebox's to change. */ notOurs: boolean; mixing: boolean; canPlay: boolean; sound: Sound; onSound: (sound: Sound) => void; onToggle: () => void; /** Whether the menu is showing. */ menu: boolean; onMenu: (e: MouseEvent<HTMLElement>) => void; /** The decks are being worked by hand. */ dj: boolean; onDj: (on: boolean) => void };
+type Props = CatchProps & { now: Now; outside: Outside; /** What's playing isn't the Groovebox's to change. */ notOurs: boolean; mixing: boolean; canPlay: boolean; sound: Sound; onSound: (sound: Sound) => void; onToggle: () => void; /** Whether the menu is showing. */ menu: boolean; onMenu: (e: MouseEvent<HTMLElement>) => void; /** The decks are being worked by hand. */ dj: boolean; onDj: (on: boolean) => void; /** The visuals' window is open. */ visuals: boolean; onVisuals: () => void };
 
 /** How loud it is to begin with, as in main.rs. A double-click goes back to it. */
 const USUAL = 0.8;
 
-export function Top({ now, outside, notOurs, mixing, canPlay, sound, onSound, onToggle, menu, onMenu, onGrab, cable, onCable, dj, onDj }: Props) {
+export function Top({ now, outside, notOurs, mixing, canPlay, sound, onSound, onToggle, menu, onMenu, onGrab, cable, onCable, dj, onDj, visuals, onVisuals }: Props) {
   const level = sound.muted ? 0 : Math.round(sound.volume * 100);
   const playing = outside.on ? outside.playing : now.playing;
   // The wheel works anywhere over the speaker, slider or number.
@@ -60,6 +60,7 @@ export function Top({ now, outside, notOurs, mixing, canPlay, sound, onSound, on
           <span className="word">Skip</span>
         </button>}
         <Catch cable={cable} onGrab={onGrab} onCable={onCable} />
+        <Tool icon="visuals" name="Visualiser" hint={visuals ? "Close the Milkdrop visuals" : "Show the Milkdrop visuals, which move to the music"} does="visuals" on={visuals} onClick={onVisuals} />
         <Meter from={cable.apps.filter((a) => a.on && a.playing && !a.trouble).map((a) => a.name)} />
         <div className="modes" role="group" aria-label="Who does the mixing">
           <button aria-pressed={!dj} disabled={outside.on} title={outside.on ? ONLY_OURS : "The songs mix themselves"} onClick={() => dj && onDj(false)}>
