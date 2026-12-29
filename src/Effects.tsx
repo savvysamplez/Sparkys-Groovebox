@@ -1,7 +1,7 @@
 // The user's own plugins, which everything that plays goes through from the top one down.
 
 import { useEffect, useState, type MouseEvent } from "react";
-import { Grow, useArea } from "./Area";
+import { Done, Grow, useArea } from "./Area";
 import { engine, plural, type EffectsNow } from "./engine";
 import { Icon } from "./icons";
 import { countOf, makerOf, sortOut, typeOf, type Order } from "./plugins";
@@ -41,9 +41,7 @@ export function Effects({ effects, off, order, onOrder, onRacks, onClose }: Prop
           <Icon name="list" />
           Saved…
         </button>
-        <button className="box" onClick={onClose}>
-          Done
-        </button>
+        <Done onClick={onClose} />
         <Grow area="effects" />
       </div>
       <div className="fxBody">

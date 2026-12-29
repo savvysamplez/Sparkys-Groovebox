@@ -47,6 +47,9 @@ pub struct Plan {
     pub beats: f64,
     pub levels: [f32; TRACKS],
     pub looped: bool,
+    /// The only part that goes round, from one beat to another.
+    #[serde(default)]
+    pub around: Option<[f64; 2]>,
     pub parts: Vec<Part>,
 }
 
@@ -59,6 +62,35 @@ pub struct Part {
     pub long: f64,
     /// It starts again this often.
     pub every: f64,
+    /// How far into all of that it starts.
+    #[serde(default)]
+    pub skip: f64,
+    #[serde(default)]
+    pub cut: Option<Cut>,
+}
+
+/// What's done to a sample as it's loaded, if it isn't all of it just as it is. Its file is left alone.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Cut {
+    #[serde(flatten)]
+    pub edit: Edit,
+    pub gain: f32,
+}
+
+impl Cut {
+    /// It can be made faster or slower than that as well, to fit the tempo.
+    fn make(&self, sound: &[Small], speed: f64) -> Vec<Small> {
+        let edit = Edit { speed: self.edit.speed * speed, fade: self.edit.fade / speed, ..self.edit };
+        let mut made = snippet::cut(sound, &edit, false);
+        snippet::turn(&mut made, self.gain.clamp(0.0, 4.0));
+        made
+    }
+
+    /// Its numbers, to tell it from others.
+    fn key(&self) -> [u64; 6] {
+        let Edit { from, to, reverse, speed, fade } = self.edit;
+        [from, to, f64::from(u8::from(reverse)), speed, fade, f64::from(self.gain)].map(f64::to_bits)
+    }
 }
 
 /// What the screen needs to know about a sample.
@@ -71,7 +103,28 @@ pub struct Sound {
 }
 
 /// A sample at one speed, in ten-thousandths. The time is when its file was changed.
-type Key = (PathBuf, Option<SystemTime>, u32);
+type Key = (PathBuf, Option<SystemTime>, u32, Option<[u64; 6]>);
+
+/// The file that was read last. Many pieces of one are often wanted together.
+#[derive(Default)]
+struct Reader(Option<(PathBuf, Option<SystemTime>, Vec<Small>, Vec<f64>)>);
+
+impl Reader {
+    fn read(&mut self, path: &Path) -> Result<(&[Small], &[f64])> {
+        let changed = changed(path);
+        if !self.0.as_ref().is_some_and(|(p, c, ..)| p == path && *c == changed) {
+            self.0 = None; // so that two aren't held at once
+            let (sound, beats) = snippet::read(path)?;
+            self.0 = Some((path.to_path_buf(), changed, sound, beats));
+        }
+        let (_, _, sound, beats) = self.0.as_ref().unwrap();
+        Ok((sound, beats))
+    }
+}
+
+fn changed(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
 
 #[derive(Default)]
 struct State {
@@ -89,7 +142,7 @@ pub struct Studio {
     state: Arc<Mutex<State>>,
     asked: Arc<AtomicU32>,
     /// Held while a sample is looked at, as many at once would take a lot of memory.
-    looking: Arc<Mutex<()>>,
+    looking: Arc<Mutex<Reader>>,
 }
 
 impl Studio {
@@ -97,12 +150,18 @@ impl Studio {
         Self { folder, desk, send, state: Arc::default(), asked: Arc::default(), looking: Arc::default() }
     }
 
-    pub fn sound(&self, path: &Path) -> Result<Sound> {
-        let _looking = self.looking.lock().unwrap();
-        let (sound, beats) = snippet::read(path)?;
-        let seconds = sound.len() as f64 / RATE;
+    pub fn sound(&self, path: &Path, cut: Option<&Cut>) -> Result<Sound> {
+        let mut looking = self.looking.lock().unwrap();
+        let (sound, beats) = looking.read(path)?;
         let bpm = (beats.len() > 1).then(|| 60.0 * (beats.len() - 1) as f64 / (beats[beats.len() - 1] - beats[0]).max(0.01));
-        Ok(Sound { seconds, bpm, picture: snippet::outline(&sound, 0.0, seconds, PICTURE) })
+        let about = |sound: &[Small], bpm| {
+            let seconds = sound.len() as f64 / RATE;
+            Sound { seconds, bpm, picture: snippet::outline(sound, 0.0, seconds, PICTURE) }
+        };
+        let Some(cut) = cut else { return Ok(about(sound, bpm)) };
+        let made = cut.make(sound, 1.0);
+        ensure!(!made.is_empty(), "That part isn’t in the file any more");
+        Ok(about(&made, bpm.map(|bpm| bpm * cut.edit.speed)))
     }
 
     /// Loads what's new, and lets go of what isn't used. Samples whose files have gone are left out.
@@ -113,29 +172,39 @@ impl Studio {
         let mut sounds = HashMap::new();
         let mut held = 0;
         let mut clips = Vec::new();
+        let mut reader = Reader::default();
         for part in &plan.parts {
             let speed = part.speed.clamp(0.25, 4.0);
-            let changed = std::fs::metadata(&part.path).and_then(|m| m.modified()).ok();
-            let key = (part.path.clone(), changed, (speed * 10_000.0).round() as u32);
+            let key = (part.path.clone(), changed(&part.path), (speed * 10_000.0).round() as u32, part.cut.map(|c| c.key()));
             if !sounds.contains_key(&key) {
                 let sound = match state.sounds.get(&key) {
                     Some(sound) => sound.clone(),
-                    None => match snippet::read(&part.path) {
+                    None => match reader.read(&part.path) {
                         Ok((sound, _)) => {
-                            let all = Edit { from: 0.0, to: sound.len() as f64 / RATE, reverse: false, speed, fade: 0.0 };
-                            Arc::new(snippet::cut(&sound, &all, false))
+                            let all = Cut { edit: Edit::whole(sound.len() as f64 / RATE), gain: 1.0 };
+                            Arc::new(part.cut.unwrap_or(all).make(sound, speed))
                         }
                         Err(_) => continue,
                     },
                 };
+                if sound.is_empty() {
+                    continue; // the file has been made shorter since
+                }
                 held += sound.len();
                 ensure!(held <= MOST * SAMPLE_RATE as usize, "That’s more than {} minutes of samples, which is too much to hold at once", MOST / 60);
                 sounds.insert(key.clone(), sound);
             }
-            clips.push(Clip { sound: sounds[&key].clone(), track: part.track, at: frames(part.at), len: frames(part.long), every: frames(part.every) });
+            // Measured from the start, so that one ends on the very frame that the next one begins.
+            let at = frames(part.at);
+            let len = frames(part.at.max(0.0) + part.long.max(0.0)) - at;
+            clips.push(Clip { sound: sounds[&key].clone(), track: part.track, at, len, every: frames(part.every), skip: frames(part.skip) });
         }
         state.sounds = sounds;
-        Ok(Score::new(clips, frames(plan.beats), beat, plan.levels.map(|l| l.clamp(0.0, 2.0)), plan.looped))
+        let score = Score::new(clips, frames(plan.beats), beat, plan.levels.map(|l| l.clamp(0.0, 2.0)), plan.looped);
+        Ok(match plan.around {
+            Some([from, to]) => score.around(frames(from), frames(to)),
+            None => score,
+        })
     }
 
     /// Changes what plays. If it's playing already, it carries on from the same beat.
@@ -170,6 +239,7 @@ impl Studio {
                     return;
                 }
                 state.sounds.clear();
+                *studio.looking.lock().unwrap() = Reader::default();
                 // The second time, the sound thread has let go of what it had the first time.
                 studio.lend(&mut state, Arc::new(Score::new(Vec::new(), 1, 1.0, [0.0; TRACKS], false)));
                 drop(state);

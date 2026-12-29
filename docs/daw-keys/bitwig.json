@@ -1,0 +1,1080 @@
+{
+ "program": "Bitwig Studio",
+ "version": "6.0",
+ "actions": {
+  "play_stop": {
+   "keys": [
+    "Space",
+    "P"
+   ],
+   "note": "Starts the Arranger from its play-start marker or stops the running transport.",
+   "from": "https://www.bitwig.com/userguide/latest/playing_back_the_arranger/",
+   "official": true
+  },
+  "play_pause": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "play_from_start_or_last_position": {
+   "keys": [
+    "Alt+Space",
+    "Alt+P",
+    "Shift+Space",
+    "Shift+P"
+   ],
+   "note": "In the Arranger, the Alt bindings start at the beginning and the Shift bindings resume from the global playhead.",
+   "from": "https://www.bitwig.com/userguide/latest/playing_back_the_arranger/",
+   "official": true
+  },
+  "stop": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "record": {
+   "keys": [
+    "F9"
+   ],
+   "note": "Toggles the Arranger's global record state.",
+   "from": "https://github.com/iuriio/takelab",
+   "official": false
+  },
+  "go_to_start": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "go_to_end": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "loop_on_off": {
+   "keys": [
+    "Shift+L"
+   ],
+   "note": "Toggles transport looping in the Arranger.",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  "metronome_on_off": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "tap_tempo": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "undo": {
+   "keys": [
+    "Ctrl+Z"
+   ],
+   "note": "",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "redo": {
+   "keys": [
+    "Ctrl+Y",
+    "Ctrl+Shift+Z"
+   ],
+   "note": "",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "cut": {
+   "keys": [
+    "Ctrl+X",
+    "Shift+Delete"
+   ],
+   "note": "Cuts the selection in the focused panel.",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "copy": {
+   "keys": [
+    "Ctrl+C",
+    "Ctrl+Insert"
+   ],
+   "note": "Copies the selection in the focused panel.",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "paste": {
+   "keys": [
+    "Ctrl+V",
+    "Shift+Insert"
+   ],
+   "note": "Pastes into the focused panel. Normal paste creates an independent clip.",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "duplicate": {
+   "keys": [
+    "Ctrl+D"
+   ],
+   "note": "On clips, creates an independent copy.",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  "delete": {
+   "keys": [
+    "Delete",
+    "Backspace"
+   ],
+   "note": "Deletes the selection in the focused panel.",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "select_all": {
+   "keys": [
+    "Ctrl+A"
+   ],
+   "note": "Acts on the focused panel. With an expression point selected, selects points of the same type in that note.",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_notes/",
+   "official": true
+  },
+  "deselect": {
+   "keys": [
+    "Esc"
+   ],
+   "note": "Clears selection in the active editing context.",
+   "from": "https://tutorialtactic.com/blog/bitwig-studio-shortcuts/",
+   "official": false
+  },
+  "rename": {
+   "keys": [
+    "Ctrl+R"
+   ],
+   "note": "With a selected item that can be renamed.",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "split_at_cursor": {
+   "keys": [
+    "Ctrl+E"
+   ],
+   "note": "Splits at the time selection boundary in the focused Arranger or Detail Editor.",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_clips/",
+   "official": true
+  },
+  "join_or_consolidate": {
+   "keys": [
+    "Ctrl+J"
+   ],
+   "note": "Consolidates selected material in the editing panel.",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "group": {
+   "keys": [
+    "Ctrl+G"
+   ],
+   "note": "Groups the selection where grouping is available.",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "ungroup": {
+   "keys": [
+    "Ctrl+Shift+G"
+   ],
+   "note": "Ungroups the selected group in the applicable panel.",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "mute_or_deactivate_clip": {
+   "keys": [
+    "Alt+A"
+   ],
+   "note": "Bitwig documents Alt+A for activation and deactivation and explicitly says the same keys mute and unmute clips.",
+   "from": "https://www.bitwig.com/userguide/latest/intro_to_tracks/",
+   "official": true
+  },
+  "reverse": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "quantize": {
+   "keys": [
+    "Q"
+   ],
+   "note": "Quantizes the selection in an editor that supports quantizing.",
+   "from": "https://tutorialtactic.com/blog/bitwig-studio-shortcuts/",
+   "official": false
+  },
+  "nudge_left": {
+   "keys": [
+    "Left",
+    "Alt+Left"
+   ],
+   "note": "Left moves selected notes in the Detail Editor. Alt+Left moves selected Arranger clips. Both move by one grid division.",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_notes/",
+   "official": true
+  },
+  "nudge_right": {
+   "keys": [
+    "Right",
+    "Alt+Right"
+   ],
+   "note": "Right moves selected notes in the Detail Editor. Alt+Right moves selected Arranger clips. Both move by one grid division.",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_notes/",
+   "official": true
+  },
+  "nudge_fine_left": {
+   "keys": [
+    "Shift+Left",
+    "Alt+Shift+Left"
+   ],
+   "note": "Shift+Left moves selected notes in the Detail Editor. Alt+Shift+Left moves selected Arranger clips. Both move by 1/16 of a grid division.",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_notes/",
+   "official": true
+  },
+  "nudge_fine_right": {
+   "keys": [
+    "Shift+Right",
+    "Alt+Shift+Right"
+   ],
+   "note": "Shift+Right moves selected notes in the Detail Editor. Alt+Shift+Right moves selected Arranger clips. Both move by 1/16 of a grid division.",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_notes/",
+   "official": true
+  },
+  "transpose_up": {
+   "keys": [
+    "Up"
+   ],
+   "note": "Raises selected notes by one semitone in the Detail Editor.",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_notes/",
+   "official": true
+  },
+  "transpose_down": {
+   "keys": [
+    "Down"
+   ],
+   "note": "Lowers selected notes by one semitone in the Detail Editor.",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_notes/",
+   "official": true
+  },
+  "transpose_octave_up": {
+   "keys": [
+    "Shift+Up"
+   ],
+   "note": "Raises selected notes by one octave in the Detail Editor.",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_notes/",
+   "official": true
+  },
+  "transpose_octave_down": {
+   "keys": [
+    "Shift+Down"
+   ],
+   "note": "Lowers selected notes by one octave in the Detail Editor.",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_notes/",
+   "official": true
+  },
+  "loop_selection": {
+   "keys": [
+    "Ctrl+L"
+   ],
+   "note": "Loops the selected time range in the Arranger.",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "new_audio_track": {
+   "keys": [
+    "Ctrl+Shift+T"
+   ],
+   "note": "Adds an audio track to the active project.",
+   "from": "https://streamdeck.adx.cool/profiles/bitwig-studio/",
+   "official": false
+  },
+  "new_instrument_or_midi_track": {
+   "keys": [
+    "Ctrl+T"
+   ],
+   "note": "Adds an instrument track to the active project.",
+   "from": "https://streamdeck.adx.cool/profiles/bitwig-studio/",
+   "official": false
+  },
+  "delete_track": {
+   "keys": [
+    "Delete",
+    "Backspace"
+   ],
+   "note": "Select the track header before pressing either key.",
+   "from": "https://www.bitwig.com/userguide/latest/intro_to_tracks/",
+   "official": true
+  },
+  "mute_track": {
+   "keys": [
+    "Shift+M"
+   ],
+   "note": "Toggles mute for the selected track.",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  "solo_track": {
+   "keys": [
+    "Shift+S"
+   ],
+   "note": "Toggles solo or cue for the selected track.",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  "arm_track": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "next_track": {
+   "keys": [
+    "Page Down",
+    "Down"
+   ],
+   "note": "Down moves a time selection to the next Arranger track.",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "previous_track": {
+   "keys": [
+    "Page Up",
+    "Up"
+   ],
+   "note": "Up moves a time selection to the previous Arranger track.",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "zoom_in_horizontal": {
+   "keys": [
+    "Plus",
+    "Ctrl+Plus"
+   ],
+   "note": "Zooms the Arranger timeline.",
+   "from": "https://www.bitwig.com/userguide/latest/the_arrange_view_and_tracks/",
+   "official": true
+  },
+  "zoom_out_horizontal": {
+   "keys": [
+    "Minus",
+    "Ctrl+Minus"
+   ],
+   "note": "Zooms the Arranger timeline.",
+   "from": "https://www.bitwig.com/userguide/latest/the_arrange_view_and_tracks/",
+   "official": true
+  },
+  "zoom_in_vertical": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "zoom_out_vertical": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "zoom_to_fit_all": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "zoom_to_selection": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "snap_on_off": {
+   "keys": [
+    "S"
+   ],
+   "note": "Toggles time snapping in the Arranger or Detail Editor under the pointer.",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  "grid_narrower": {
+   "keys": [
+    "."
+   ],
+   "note": "Shorter beat interval in the Arranger or Detail Editor under the pointer.",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  "grid_wider": {
+   "keys": [
+    ","
+   ],
+   "note": "Longer beat interval in the Arranger or Detail Editor under the pointer.",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  "full_screen": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "show_browser": {
+   "keys": [
+    "Alt+B"
+   ],
+   "note": "Focuses or toggles the Browser Panel.",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "show_mixer": {
+   "keys": [
+    "M"
+   ],
+   "note": "Shows or hides the Mixer Panel.",
+   "from": "https://streamdeck.adx.cool/profiles/bitwig-studio/",
+   "official": false
+  },
+  "show_device_or_effects": {
+   "keys": [
+    "D"
+   ],
+   "note": "Shows or hides the Device Panel.",
+   "from": "https://streamdeck.adx.cool/profiles/bitwig-studio/",
+   "official": false
+  },
+  "switch_main_view": {
+   "keys": [
+    "Shift+Tab"
+   ],
+   "note": "Opens the full-window Edit View.",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  "whole_interface_zoom_in": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "whole_interface_zoom_out": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "close_window": {
+   "keys": [
+    "Ctrl+W"
+   ],
+   "note": "Runs Bitwig's Close command for the active project.",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "new_project": {
+   "keys": [
+    "Ctrl+N"
+   ],
+   "note": "",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "open_project": {
+   "keys": [
+    "Ctrl+O"
+   ],
+   "note": "",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "save": {
+   "keys": [
+    "Ctrl+S"
+   ],
+   "note": "",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "save_as": {
+   "keys": [
+    "Ctrl+Shift+S"
+   ],
+   "note": "",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "export_or_render": {
+   "keys": [
+    "Ctrl+Shift+B"
+   ],
+   "note": "Opens the audio export settings for the active project.",
+   "from": "https://streamdeck.adx.cool/profiles/bitwig-studio/",
+   "official": false
+  },
+  "preferences": {
+   "keys": [
+    "Ctrl+,"
+   ],
+   "note": "Opens Settings.",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  "find_or_search": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "show_all_commands": {
+   "keys": [
+    "Ctrl+Enter"
+   ],
+   "note": "Opens Commander for searching available commands.",
+   "from": "https://tutorialtactic.com/blog/bitwig-studio-shortcuts/",
+   "official": false
+  },
+  "computer_keyboard_as_piano_on_off": {
+   "keys": [
+    "Caps Lock"
+   ],
+   "note": "Toggles note input from the computer keyboard.",
+   "from": "https://www.bitwig.com/userguide/latest/user_interfacing/",
+   "official": true
+  },
+  "computer_keyboard_octave_down": {
+   "keys": [
+    "Z"
+   ],
+   "note": "Lowers the note-input range one octave while computer keyboard note input is enabled.",
+   "from": "https://w.atwiki.jp/bitwig/pages/245.html",
+   "official": false
+  },
+  "computer_keyboard_octave_up": {
+   "keys": [
+    "X"
+   ],
+   "note": "Raises the note-input range one octave while computer keyboard note input is enabled.",
+   "from": "https://w.atwiki.jp/bitwig/pages/245.html",
+   "official": false
+  },
+  "wheel_plain": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "wheel_ctrl": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "wheel_shift": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "wheel_alt": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "wheel_ctrl_shift": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "wheel_ctrl_alt": {
+   "keys": [
+    "Ctrl+Alt+Wheel"
+   ],
+   "note": "Zooms horizontally over the Arranger timeline.",
+   "from": "https://www.bitwig.com/userguide/latest/the_arrange_view_and_tracks/",
+   "official": true
+  },
+  "drag_fine_adjust": {
+   "keys": [
+    "Shift+Drag"
+   ],
+   "note": "Fine-tunes interface controls such as knobs and value fields.",
+   "from": "https://www.bitwig.com/userguide/latest/user_interfacing/",
+   "official": true
+  },
+  "drag_copy": {
+   "keys": [
+    "Ctrl+Drag"
+   ],
+   "note": "Copies a clip as an independent clip.",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  "drag_ignore_snap": {
+   "keys": [
+    "Ctrl+Drag"
+   ],
+   "note": "Temporarily bypasses semitone snapping while dragging pitch points in the Detail Editor.",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  "new_effect_track": {
+   "keys": [
+    "Ctrl+Alt+T"
+   ],
+   "note": "Adds an FX return track to the active project.",
+   "from": "https://streamdeck.adx.cool/profiles/bitwig-studio/",
+   "official": false
+  }
+ },
+ "more": [
+  {
+   "does": "Switch between object and time selection",
+   "keys": [
+    "Ctrl+T"
+   ],
+   "where": "Arranger or Detail Editor",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_clips/",
+   "official": true
+  },
+  {
+   "does": "Bounce selected material in place",
+   "keys": [
+    "Ctrl+B"
+   ],
+   "where": "editing panel with a bounceable selection",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  {
+   "does": "Fit the timeline to a cue marker's section",
+   "keys": [
+    "Alt+Click"
+   ],
+   "where": "cue marker in the Arranger time scrollbar",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Play from a cue marker",
+   "keys": [
+    "Alt+Double-click"
+   ],
+   "where": "cue marker in the Arranger time scrollbar",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Paste a linked clip alias",
+   "keys": [
+    "Ctrl+Alt+V"
+   ],
+   "where": "clip editing context",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Duplicate a clip as a linked alias",
+   "keys": [
+    "Ctrl+Alt+D",
+    "Alt+Drag"
+   ],
+   "where": "clip editing context",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Stretch a clip by dragging its edge",
+   "keys": [
+    "Alt+Drag"
+   ],
+   "where": "clip header in the Detail Editor's Track context",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Show or hide all automation lanes for the selected track",
+   "keys": [
+    "Shift+A"
+   ],
+   "where": "Arranger",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Toggle Automation Mode",
+   "keys": [
+    "A"
+   ],
+   "where": "Arranger",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Toggle the lane that follows the last adjusted parameter",
+   "keys": [
+    "Alt+Shift+A"
+   ],
+   "where": "Arranger with automation lanes expanded",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Toggle automatic height for the selected track or lane",
+   "keys": [
+    "Shift+Z"
+   ],
+   "where": "Arranger",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Toggle playback following",
+   "keys": [
+    "Shift+F"
+   ],
+   "where": "Arranger or Detail Editor under the pointer",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Toggle the adaptive beat grid",
+   "keys": [
+    "/"
+   ],
+   "where": "Arranger or Detail Editor under the pointer",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Choose a larger grid subdivision",
+   "keys": [
+    "Alt+,"
+   ],
+   "where": "Arranger or Detail Editor under the pointer",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Choose a smaller grid subdivision",
+   "keys": [
+    "Alt+."
+   ],
+   "where": "Arranger or Detail Editor under the pointer",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Toggle pitch snapping to the active key",
+   "keys": [
+    "K"
+   ],
+   "where": "applicable editor under the pointer",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Jump to the previous cue marker",
+   "keys": [
+    "Alt+Shift+,"
+   ],
+   "where": "Arranger",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Jump to the next cue marker",
+   "keys": [
+    "Alt+Shift+."
+   ],
+   "where": "Arranger",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Set the start of the current clip or note at the time cursor",
+   "keys": [
+    "Shift+8"
+   ],
+   "where": "Arranger or Detail Editor with a time cursor",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_clips/",
+   "official": true
+  },
+  {
+   "does": "Set the end of the current clip or note at the time cursor",
+   "keys": [
+    "Shift+9"
+   ],
+   "where": "Arranger or Detail Editor with a time cursor",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_clips/",
+   "official": true
+  },
+  {
+   "does": "End a fade-in at the time cursor",
+   "keys": [
+    "Shift+7"
+   ],
+   "where": "Arranger audio clip",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_clips/",
+   "official": true
+  },
+  {
+   "does": "Start a fade-out at the time cursor",
+   "keys": [
+    "Shift+0"
+   ],
+   "where": "Arranger audio clip",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_clips/",
+   "official": true
+  },
+  {
+   "does": "Move the selected loop range by one bar",
+   "keys": [
+    "Shift+Left",
+    "Shift+Right"
+   ],
+   "where": "Arranger loop ruler",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_clips/",
+   "official": true
+  },
+  {
+   "does": "Jump to the first or last event boundary",
+   "keys": [
+    "Ctrl+Left",
+    "Ctrl+Right"
+   ],
+   "where": "Arranger or Detail Editor in time-selection mode",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_clips/",
+   "official": true
+  },
+  {
+   "does": "Move to the first or last Arranger track",
+   "keys": [
+    "Ctrl+Up",
+    "Ctrl+Down"
+   ],
+   "where": "Arranger in time-selection mode",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_clips/",
+   "official": true
+  },
+  {
+   "does": "Shorten or lengthen selected notes by one grid division",
+   "keys": [
+    "Ctrl+Left",
+    "Ctrl+Right"
+   ],
+   "where": "Detail Editor with notes selected",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_notes/",
+   "official": true
+  },
+  {
+   "does": "Shorten or lengthen selected notes by 1/16 of a grid division",
+   "keys": [
+    "Ctrl+Shift+Left",
+    "Ctrl+Shift+Right"
+   ],
+   "where": "Detail Editor with notes selected",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_notes/",
+   "official": true
+  },
+  {
+   "does": "Lower or raise selected note gain by 1 dB",
+   "keys": [
+    "Alt+Shift+Down",
+    "Alt+Shift+Up"
+   ],
+   "where": "Detail Editor with notes selected",
+   "from": "https://www.bitwig.com/userguide/latest/precise_editing_notes/",
+   "official": true
+  },
+  {
+   "does": "Open quantize options",
+   "keys": [
+    "Alt+Q"
+   ],
+   "where": "editing panel with a quantizable selection",
+   "from": "https://tutorialtactic.com/blog/bitwig-studio-shortcuts/",
+   "official": false
+  },
+  {
+   "does": "Insert silence across the selected time range",
+   "keys": [
+    "Ctrl+Shift+P"
+   ],
+   "where": "Arranger time selection",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  {
+   "does": "Duplicate a time range and make room for the copy",
+   "keys": [
+    "Ctrl+Shift+D"
+   ],
+   "where": "Arranger time selection",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  {
+   "does": "Remove the selected time range and close the gap",
+   "keys": [
+    "Shift+Backspace"
+   ],
+   "where": "Arranger time selection",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  {
+   "does": "Cycle through available editor types",
+   "keys": [
+    "F"
+   ],
+   "where": "Detail Editor or Edit View",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Lock automation in place or let it follow edits",
+   "keys": [
+    "0"
+   ],
+   "where": "global automation control, including during a drag",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Restore automation control after a manual override",
+   "keys": [
+    "R"
+   ],
+   "where": "transport",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Make selected automation points hold their value",
+   "keys": [
+    "H"
+   ],
+   "where": "automation editor",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Clear peak and clipping indicators",
+   "keys": [
+    "Alt+C"
+   ],
+   "where": "track meters",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Select the Pointer tool",
+   "keys": [
+    "1"
+   ],
+   "where": "editor under the pointer",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Select the Time Selection tool",
+   "keys": [
+    "2"
+   ],
+   "where": "editor under the pointer",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Select the Pencil tool",
+   "keys": [
+    "3"
+   ],
+   "where": "editor under the pointer",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Select the Spray Can tool",
+   "keys": [
+    "4"
+   ],
+   "where": "editor under the pointer",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Select the Knife tool",
+   "keys": [
+    "5"
+   ],
+   "where": "editor under the pointer",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Select the Eraser tool",
+   "keys": [
+    "6"
+   ],
+   "where": "editor under the pointer",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Select the Audition tool",
+   "keys": [
+    "7"
+   ],
+   "where": "editor under the pointer",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Select the MIDI Step Input tool",
+   "keys": [
+    "8"
+   ],
+   "where": "Detail Editor under the pointer",
+   "from": "https://downloads.bitwig.com/6.0/Release-Notes-6.0.html",
+   "official": true
+  },
+  {
+   "does": "Switch to the next or previous open project",
+   "keys": [
+    "Ctrl+Tab",
+    "Ctrl+Shift+Tab"
+   ],
+   "where": "with multiple projects open",
+   "from": "https://inputzen.com/shortcuts/bitwig-studio/",
+   "official": false
+  },
+  {
+   "does": "Enter a control's value directly",
+   "keys": [
+    "Ctrl+Click"
+   ],
+   "where": "interface controls such as knobs",
+   "from": "https://www.bitwig.com/userguide/latest/user_interfacing/",
+   "official": true
+  },
+  {
+   "does": "Reset a control to its default value",
+   "keys": [
+    "Double-click"
+   ],
+   "where": "interface controls such as knobs",
+   "from": "https://www.bitwig.com/userguide/latest/user_interfacing/",
+   "official": true
+  }
+ ]
+}

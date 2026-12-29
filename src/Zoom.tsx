@@ -26,6 +26,7 @@ export function useZoom(box: RefObject<HTMLElement | null>, total: number, short
   useEffect(() => {
     const el = box.current;
     if (!el) return;
+    el.dataset.zooms = ""; // so that Ctrl and the wheel can come here, in writing.ts
     const wheel = (e: WheelEvent) => {
       const across = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
       // With all of it showing there's nowhere to go, so the page can scroll instead.

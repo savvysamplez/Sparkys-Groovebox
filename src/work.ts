@@ -1,6 +1,8 @@
 // The sound that's being changed in the sampler, kept while other pages are showing.
 
-import { useCallback, useRef, useState } from "react";
+import { emit, listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Way } from "./chops";
 import { engine, type Edit, type Pad, type Pads, type Rhythm, type Sample, type Taken } from "./engine";
 import type { Question } from "./Popups";
@@ -37,7 +39,11 @@ export type Working = ReturnType<typeof useWork>;
 /** Whether the file sounds different from how it is now. */
 export const needsSaving = ({ file, baked, edit, gain }: Work) => !file || !baked || baked.gain !== gain || JSON.stringify(baked.edit) !== JSON.stringify(edit);
 
-export function useWork(say: (text: string) => void, onAsk: (question: Question) => void, onShow: (grabbed: boolean) => void) {
+/** What goes along when the sampler moves to another window. */
+type Shelved = { work: Work | null; bank: number; chosen: number };
+
+/** `mine` is whether this window has the sampler. The others only know which bank the keys play. */
+export function useWork(mine: boolean, say: (text: string) => void, onAsk: (question: Question) => void, onShow: (grabbed: boolean) => void) {
   const [work, setWork] = useState<Work | null>(null);
   const latest = useRef(work);
   latest.current = work;
@@ -45,10 +51,72 @@ export function useWork(say: (text: string) => void, onAsk: (question: Question)
   /** Plays or stops the sample that's open. */
   const playKey = useRef<(() => void) | null>(null);
   /** The bank that the keys 1 to 8 play, and the pad that's being changed. Both count from 0. */
-  const [bank, setBank] = useState(0);
-  const [chosen, setChosen] = useState(0);
+  const [{ bank, chosen }, setKeys] = useState({ bank: 0, chosen: 0 });
+  const keys = useRef({ bank, chosen });
+  /** The keys play pads in every window, so they all have to know. */
+  const share = useCallback((part: Partial<typeof keys.current>) => {
+    const now = { ...keys.current, ...part };
+    if (now.bank === keys.current.bank && now.chosen === keys.current.chosen) return;
+    setKeys((keys.current = now));
+    void emit("pad-keys", { from: getCurrentWindow().label, ...now });
+  }, []);
+  const setBank = useCallback((bank: number) => share({ bank }), [share]);
+  const setChosen = useCallback((chosen: number) => share({ chosen }), [share]);
+  useEffect(() => {
+    const stop = listen<{ from: string; bank: number; chosen: number }>("pad-keys", ({ payload: { from, bank, chosen } }) => {
+      if (from !== getCurrentWindow().label) setKeys((keys.current = { bank, chosen }));
+    });
+    return () => void stop.then((off) => off());
+  }, []);
   /** What the pads are, or will be once the changes that are waiting have got there. */
   const queue = useRef<{ now: Pads | null; waiting: ((pads: Pads) => Pads)[]; last: Promise<unknown> }>({ now: null, waiting: [], last: Promise.resolve() });
+
+  const findBeats = (id: number, seconds: number) => {
+    const found = (rhythm: Rhythm | null) =>
+      setWork((w) => {
+        if (w?.id !== id) return w;
+        // What the user has marked already is left alone.
+        const better = rhythm && !w.touched && !w.file && w.cuts.length === 0 ? { edit: { ...w.edit, ...firstPart(seconds, rhythm) } } : {};
+        return { ...w, rhythm, ...better };
+      });
+    engine.sampleRhythm(id).then(found, () => found(null));
+  };
+
+  // Whichever window has the sampler keeps a copy on the shelf, for the next one that does.
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let over = false;
+    const turn = asked.current;
+    engine
+      .shelved("sampler")
+      .then((last) => {
+        if (over || !last) return;
+        const { work, bank, chosen } = last as Shelved;
+        setKeys((keys.current = { bank, chosen }));
+        // One that was opened meanwhile goes before it.
+        if (!mine || !work || turn !== asked.current) return;
+        setWork(work);
+        if (work.rhythm === undefined) findBeats(work.id, work.seconds);
+      })
+      .catch(() => {})
+      .finally(() => over || setReady(mine));
+    return () => {
+      over = true;
+      if (!mine) return;
+      asked.current++;
+      queue.current.now = null;
+      setReady(false);
+      setWork(null);
+    };
+  }, [mine]);
+  const keep = async () => void (mine && ready && (await engine.shelve("sampler", { work: latest.current, ...keys.current } satisfies Shelved)));
+  const keeping = useRef(keep);
+  keeping.current = keep;
+  useEffect(() => {
+    if (!ready) return;
+    const timer = setTimeout(() => void keeping.current().catch(() => {}), 100);
+    return () => clearTimeout(timer);
+  }, [work, bank, chosen, ready]);
 
   const start = (taking: Promise<Taken>, file: Sample | null, looped: boolean, cuts: number[]) => {
     const turn = ++asked.current;
@@ -59,14 +127,7 @@ export function useWork(say: (text: string) => void, onAsk: (question: Question)
         const edit = { ...PLAIN, ...(file ? { from: 0, to: seconds } : firstPart(seconds, null)) };
         setWork({ id, seconds, file, edit, gain: 1, looped, rhythm: undefined, touched: false, cuts, way: cuts.length > 0 ? "mine" : "hits", undo: [], loose: false, baked: file && { edit, gain: 1 } });
         onShow(!file);
-        const found = (rhythm: Rhythm | null) =>
-          setWork((w) => {
-            if (w?.id !== id) return w;
-            // What the user has marked already is left alone.
-            const better = rhythm && !w.touched && !w.file && w.cuts.length === 0 ? { edit: { ...w.edit, ...firstPart(seconds, rhythm) } } : {};
-            return { ...w, rhythm, ...better };
-          });
-        engine.sampleRhythm(id).then(found, () => found(null));
+        findBeats(id, seconds);
       },
       (e) => say(`${e}.`),
     );
@@ -93,6 +154,8 @@ export function useWork(say: (text: string) => void, onAsk: (question: Question)
     });
   return {
     work,
+    /** Puts it on the shelf now, before another window takes over. */
+    keep,
     saved,
     playKey,
     queue,

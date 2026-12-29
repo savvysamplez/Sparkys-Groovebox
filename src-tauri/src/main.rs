@@ -5,12 +5,14 @@ mod media;
 mod outside;
 
 use std::{
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     process::ExitCode,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
         Arc, Mutex,
     },
+    time::{Duration, Instant},
 };
 
 use anyhow::Context;
@@ -22,10 +24,11 @@ use groovebox_engine::{
 use groovebox_player::{
     cable::{self, Cable},
     choose::Switches,
+    copies::Copy,
     dj::{self, Ask, Desk, Now},
     files,
-    finder::Finder,
-    library::{Added, Library, List, Progress, SongRow},
+    finder::{Finder, State as Finding},
+    library::{Added, Library, List, SongRow, Swap},
     sampler::{Pads, Rhythm, Sampler, Samples, Taken, PADS},
     rack::{self, Rack, Turn},
     sound,
@@ -38,7 +41,7 @@ use outside::{Outside, Playing};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{
-    path::BaseDirectory, webview::NewWindowResponse, AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewUrl, WindowEvent,
+    path::BaseDirectory, webview::NewWindowResponse, AppHandle, Emitter, Manager, Monitor, RunEvent, State, Url, WebviewUrl, WebviewWindow, WindowEvent,
 };
 
 struct App {
@@ -59,6 +62,52 @@ struct App {
     site: Mutex<String>,
     /// Whether the visual creator is filling the player's window.
     creating: AtomicBool,
+    /// What each area was in the middle of, for whichever window shows it next.
+    shelf: Mutex<HashMap<String, Value>>,
+    /// The windows that are showing something that plays samples.
+    sampling: Mutex<HashSet<String>>,
+    /// Held while the view is changed, as several windows can change it.
+    viewing: Mutex<()>,
+    /// Which screen each window is on, and how big it was on the others.
+    placing: Mutex<HashMap<String, Placing>>,
+}
+
+/// What's known of a window's place, for when it's moved to another screen.
+#[derive(Default)]
+struct Placing {
+    screen: Option<String>,
+    /// How much of the screen it takes up, across and down.
+    share: (f64, f64),
+    /// Where it was just put, until it's certain that it went there.
+    put: Option<Putting>,
+    /// When it last moved or changed size.
+    last: Option<Instant>,
+    /// Something is waiting for it to be let go of.
+    waiting: bool,
+}
+
+/// Where a window should end up, by its outside edges.
+#[derive(Clone, Copy)]
+struct Putting {
+    at: (i32, i32),
+    size: (u32, u32),
+    since: Instant,
+    /// How many more times to try.
+    tries: u8,
+}
+
+/// The areas that can have a window of their own, with what to call it, how big it is at first, and
+/// the smallest it can be. Each has `pops` in `layouts.ts`, and is in `capabilities/areas.json`.
+const AREAS: [(&str, &str, (f64, f64), (f64, f64)); 5] = [
+    ("sampler", "Sampler", (1180.0, 860.0), (900.0, 520.0)),
+    ("studio", "Studio", (1180.0, 760.0), (900.0, 480.0)),
+    ("bands", "Equaliser", (1000.0, 480.0), (640.0, 360.0)),
+    ("effects", "Effects", (1000.0, 720.0), (700.0, 440.0)),
+    ("queue", "Queue", (440.0, 760.0), (320.0, 460.0)),
+];
+
+fn is_area(label: &str) -> bool {
+    AREAS.iter().any(|(area, ..)| *area == label)
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -97,10 +146,12 @@ struct Everything {
     sound: Sound,
     /// Which list was showing and how it was sorted.
     view: Value,
-    progress: Progress,
+    progress: Finding,
     outside: Playing,
     cable: cable::Shown,
     effects: rack::Shown,
+    /// The areas that have a window of their own now, and the visuals if they're open.
+    open: Vec<String>,
 }
 
 type Reply<T> = Result<T, String>;
@@ -110,7 +161,7 @@ fn plain_words<T>(result: anyhow::Result<T>) -> Reply<T> {
 }
 
 #[tauri::command(async)]
-fn everything(app: State<App>) -> Reply<Everything> {
+fn everything(app: State<App>, handle: AppHandle) -> Reply<Everything> {
     let library = &app.library;
     plain_words((|| {
         Ok(Everything {
@@ -120,10 +171,11 @@ fn everything(app: State<App>) -> Reply<Everything> {
             switches: library.setting("switches"),
             sound: library.setting("sound"),
             view: library.setting("view"),
-            progress: library.progress()?,
+            progress: app.finder.state()?,
             outside: app.outside.playing(),
             cable: app.cable.shown(),
             effects: app.rack.shown(),
+            open: open_areas(&handle),
         })
     })())
 }
@@ -144,6 +196,34 @@ fn remove_songs(app: State<App>, handle: AppHandle, songs: Vec<i64>) -> Reply<()
     Ok(())
 }
 
+/// Songs that are in the library more than once, or only the ones like these if there are any.
+#[tauri::command(async)]
+fn copies(app: State<App>, songs: Vec<i64>) -> Reply<Vec<Vec<Copy>>> {
+    plain_words(app.library.copies(&songs))
+}
+
+/// Takes out copies, and gives their places in lists to the ones that are kept.
+#[tauri::command(async)]
+fn remove_copies(app: State<App>, handle: AppHandle, swaps: Vec<Swap>) -> Reply<usize> {
+    let gone = plain_words(app.library.remove_copies(&swaps))?;
+    let count = gone.len();
+    app.desk.ask(Ask::Removed(gone));
+    let _ = handle.emit("library", ());
+    Ok(count)
+}
+
+/// Finds the beats of these songs before any others.
+#[tauri::command(async)]
+fn find_beats(app: State<App>, songs: Vec<i64>) -> Reply<()> {
+    plain_words(app.finder.ask(&songs))
+}
+
+/// Stops finding beats by itself, or carries on.
+#[tauri::command(async)]
+fn pause_beats(app: State<App>, paused: bool) -> Reply<()> {
+    plain_words(app.finder.pause(paused))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", tag = "do")]
 enum ListChange {
@@ -156,9 +236,9 @@ enum ListChange {
 
 /// Changes the user's lists, and returns them all.
 #[tauri::command(async)]
-fn change_list(app: State<App>, change: ListChange) -> Reply<Vec<List>> {
+fn change_list(app: State<App>, handle: AppHandle, change: ListChange) -> Reply<Vec<List>> {
     let library = &app.library;
-    plain_words((|| {
+    let lists = plain_words((|| {
         match change {
             ListChange::New { name, songs } => library.add_to_list(library.new_list(&name)?, &songs)?,
             ListChange::Rename { list, name } => library.rename_list(list, &name)?,
@@ -167,7 +247,9 @@ fn change_list(app: State<App>, change: ListChange) -> Reply<Vec<List>> {
             ListChange::Remove { list, songs } => library.remove_from_list(list, &songs)?,
         }
         library.lists()
-    })())
+    })())?;
+    let _ = handle.emit("lists", &lists);
+    Ok(lists)
 }
 
 #[tauri::command(async)]
@@ -237,6 +319,17 @@ impl App {
         if let Some(keys) = self.keys.lock().unwrap().as_ref() {
             keys.hide();
         }
+    }
+
+    /// Whether a window is showing something that plays samples. Any one of them is enough.
+    fn ready(&self, window: &str, on: bool) {
+        let mut sampling = self.sampling.lock().unwrap();
+        if on {
+            sampling.insert(window.into());
+        } else {
+            sampling.remove(window);
+        }
+        self.desk.controls.ready.store(!sampling.is_empty(), Relaxed);
     }
 }
 
@@ -308,7 +401,7 @@ fn open_online(handle: AppHandle, app: State<App>, name: String, address: String
                 window.set_title(&site_title(&name))?;
             }
             let kept = online_folder(&handle)?;
-            open_window(&handle, &app, "online", (1180.0, 760.0), (480.0, 360.0), WebviewUrl::External(url), |window| {
+            open_window(&handle, &app, "online", (1180.0, 760.0), (480.0, 360.0), WebviewUrl::External(url), Put::Back, |window| {
                 for_site(window, &handle, kept).title(site_title(&name))
             })?;
         }
@@ -438,20 +531,108 @@ type WindowBuilder<'a> = tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle>;
 /// Where the visuals' window was, in the screen's own dots: left, top, width and height.
 type Place = Option<(i32, i32, u32, u32)>;
 
+/// Where to put a window that's opening.
+#[derive(Clone, Copy, PartialEq)]
+enum Put {
+    /// Where it was, but not filling the screen.
+    Back,
+    /// Just as it was.
+    AsLeft,
+    /// The same, but on a screen that the others aren't on if there is one, and filling it.
+    Spread,
+}
+
 /// The visuals have a window of their own, which can go on a TV.
 #[tauri::command(async)]
-fn open_visuals(handle: AppHandle, app: State<App>) -> Reply<()> {
-    plain_words(open_window(&handle, &app, "visuals", (1120.0, 630.0), (640.0, 360.0), WebviewUrl::default(), |w| w))
+fn open_visuals(handle: AppHandle, app: State<App>, spread: bool) -> Reply<()> {
+    let put = if spread { Put::Spread } else { Put::Back };
+    plain_words(open_window(&handle, &app, "visuals", (1120.0, 630.0), (640.0, 360.0), WebviewUrl::default(), put, |w| w))?;
+    tell_open(&handle, None);
+    Ok(())
+}
+
+/// Gives an area a window of its own, or brings that forward.
+#[tauri::command(async)]
+fn open_area(handle: AppHandle, app: State<App>, area: String, spread: bool) -> Reply<()> {
+    plain_words((|| {
+        let (label, name, size, smallest) = *AREAS.iter().find(|(a, ..)| *a == area).context("That can't have a window of its own")?;
+        let put = if spread { Put::Spread } else { Put::AsLeft };
+        open_window(&handle, &app, label, size, smallest, WebviewUrl::default(), put, |w| w.title(site_title(name)))
+    })())?;
+    tell_open(&handle, None);
+    Ok(())
+}
+
+fn open_areas(handle: &AppHandle) -> Vec<String> {
+    handle.webview_windows().into_keys().filter(|label| is_area(label) || label == "visuals").collect()
+}
+
+/// Tells every window which areas have one of their own. `gone` is one that's closing.
+fn tell_open(handle: &AppHandle, gone: Option<&str>) {
+    let mut open = open_areas(handle);
+    open.retain(|label| Some(label.as_str()) != gone);
+    let _ = handle.emit("open-areas", open);
+}
+
+/// Keeps what an area is in the middle of, for the next window that shows it. It isn't saved.
+#[tauri::command]
+fn shelve(app: State<App>, area: String, value: Value) {
+    app.shelf.lock().unwrap().insert(area, value);
+}
+
+#[tauri::command]
+fn shelved(app: State<App>, area: String) -> Value {
+    app.shelf.lock().unwrap().get(&area).cloned().unwrap_or_default()
+}
+
+/// Something is being dragged outside the window it came from. Every window hears which of them it's
+/// over, if any, and where. The places are in the screen's own dots, from that window's corner.
+#[tauri::command]
+fn carry(window: WebviewWindow, what: Value, drop: bool) -> Reply<()> {
+    plain_words((|| {
+        let (to, x, y) = match under_mouse(&window)? {
+            Some((label, x, y)) => (Some(label), x, y),
+            None => (None, 0.0, 0.0),
+        };
+        window.emit("carried", json!({ "to": to, "x": x, "y": y, "what": what, "drop": drop }))?;
+        Ok(())
+    })())
+}
+
+/// Which other window of the player's the mouse is over, and where in it.
+#[cfg(windows)]
+fn under_mouse(window: &WebviewWindow) -> anyhow::Result<Option<(String, f64, f64)>> {
+    use windows::Win32::{
+        Foundation::POINT,
+        UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT},
+    };
+    let at = window.cursor_position()?;
+    // Asking Windows allows for other apps' windows that are in front.
+    // SAFETY: these only look, and give back nothing if there's no window there.
+    let top = unsafe { GetAncestor(WindowFromPoint(POINT { x: at.x as i32, y: at.y as i32 }), GA_ROOT) };
+    for (label, other) in window.webview_windows() {
+        if label != window.label() && (label == "main" || is_area(&label)) && other.hwnd()?.0 == top.0 {
+            let corner = other.inner_position()?;
+            return Ok(Some((label, at.x - corner.x as f64, at.y - corner.y as f64)));
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(not(windows))]
+fn under_mouse(_: &WebviewWindow) -> anyhow::Result<Option<(String, f64, f64)>> {
+    Ok(None)
 }
 
 /// The maths can have one too, to be beside the picture it makes.
 #[tauri::command(async)]
 fn open_maths(handle: AppHandle, app: State<App>) -> Reply<()> {
-    plain_words(open_window(&handle, &app, "maths", (960.0, 640.0), (560.0, 380.0), WebviewUrl::default(), |w| w))
+    plain_words(open_window(&handle, &app, "maths", (960.0, 640.0), (560.0, 380.0), WebviewUrl::default(), Put::Back, |w| w))
 }
 
 /// Opens a window where it was last time. If it's open already, it's brought forward.
 /// `dress` can change it before it's made.
+#[allow(clippy::too_many_arguments)]
 fn open_window(
     handle: &AppHandle,
     app: &App,
@@ -459,6 +640,7 @@ fn open_window(
     size: (f64, f64),
     smallest: (f64, f64),
     page: WebviewUrl,
+    put: Put,
     dress: impl FnOnce(WindowBuilder) -> WindowBuilder,
 ) -> anyhow::Result<()> {
     if let Some(window) = handle.get_webview_window(label) {
@@ -474,23 +656,212 @@ fn open_window(
     (like.width, like.height) = size;
     (like.min_width, like.min_height) = (Some(smallest.0), Some(smallest.1));
     (like.visible, like.center) = (false, true);
+    // Every page of ours has its own buttons, in `WindowBar.tsx`. Music sites need the bar from Windows.
+    like.decorations = label.starts_with("online");
     let window = dress(WindowBuilder::from_config(handle, &like)?).build()?;
-    let place: Place = app.library.setting(&format!("{label}Place"));
-    if let Some((x, y, width, height)) = place {
-        // The TV it was on may not be plugged in any more.
+    let screens = window.available_monitors()?;
+    let on = |(x, y, width, _): (i32, i32, u32, u32)| {
         let (x_mid, y_top) = (x + width as i32 / 2, y + 10);
-        let there = window.available_monitors()?.iter().any(|m| {
+        screens.iter().find(|m| {
             let (at, size) = (m.position(), m.size());
             (at.x..at.x + size.width as i32).contains(&x_mid) && (at.y..at.y + size.height as i32).contains(&y_top)
-        });
-        if there {
-            window.set_position(tauri::PhysicalPosition::new(x, y))?;
-            window.set_size(tauri::PhysicalSize::new(width, height))?;
+        })
+    };
+    // The TV it was on may not be plugged in any more.
+    let place = app.library.setting::<Place>(&format!("{label}Place")).filter(|place| on(*place).is_some());
+    let mut filled = put != Put::Back && place.is_some() && app.library.setting::<bool>(&format!("{label}Filled"));
+    let mut to = place;
+    if put == Put::Spread {
+        let others = handle.webview_windows().into_iter().filter(|(other, _)| other != label && !other.starts_with("online"));
+        let taken: Vec<_> = others.filter_map(|(_, w)| Some(*w.current_monitor().ok()??.position())).collect();
+        let free = |m: &Monitor| !taken.contains(m.position());
+        // Where it was is best, unless it would cover the others and needn't.
+        if !place.and_then(on).is_some_and(free) {
+            if let Some(screen) = screens.iter().find(|m| free(m)) {
+                (to, filled) = (Some(middle_of(screen)), true);
+            }
         }
     }
+    if let Some((x, y, width, height)) = to {
+        window.set_position(tauri::PhysicalPosition::new(x, y))?;
+        window.set_size(tauri::PhysicalSize::new(width, height))?;
+    }
     window.show()?;
+    if filled && label == "visuals" {
+        window.set_fullscreen(true)?;
+    } else if filled {
+        window.maximize()?;
+    }
     window.set_focus()?;
     Ok(())
+}
+
+/// A place in the middle of a screen, for a window that isn't filling it.
+fn middle_of(screen: &Monitor) -> (i32, i32, u32, u32) {
+    let (at, size) = (screen.position(), screen.size());
+    let (width, height) = (size.width * 3 / 5, size.height * 3 / 5);
+    (at.x + (size.width - width) as i32 / 2, at.y + (size.height - height) as i32 / 2, width, height)
+}
+
+/// A window moved or changed size. Once it's let go of, it's made to fit the screen it's on.
+fn moved(window: &tauri::Window) {
+    let Some(app) = window.try_state::<App>() else { return };
+    if window.label().starts_with("online") {
+        return;
+    }
+    let mut all = app.placing.lock().unwrap();
+    let placing = all.entry(window.label().into()).or_default();
+    placing.last = Some(Instant::now());
+    if std::mem::replace(&mut placing.waiting, true) {
+        return;
+    }
+    let window = window.clone();
+    std::thread::spawn(move || {
+        let (mut held, mut was_down) = (None, false);
+        loop {
+            std::thread::sleep(Duration::from_millis(10));
+            let (down, at) = mouse();
+            if down || was_down {
+                held = at;
+            }
+            was_down = down;
+            if down {
+                continue;
+            }
+            let Some(app) = window.try_state::<App>() else { return };
+            let mut all = app.placing.lock().unwrap();
+            let Some(placing) = all.get_mut(window.label()) else { return }; // it has closed
+            if placing.last.is_none_or(|last| last.elapsed() > Duration::from_millis(120)) {
+                placing.waiting = false;
+                break;
+            }
+        }
+        let fitting = window.clone();
+        let _ = window.run_on_main_thread(move || drop(fit(&fitting, held)));
+    });
+}
+
+/// Whether a mouse button is down, and where the mouse is.
+#[cfg(windows)]
+fn mouse() -> (bool, Option<(i32, i32)>) {
+    use windows::Win32::{
+        Foundation::POINT,
+        UI::{
+            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON},
+            WindowsAndMessaging::GetCursorPos,
+        },
+    };
+    let mut at = POINT::default();
+    // SAFETY: these only look, and `at` is there to be written to.
+    unsafe {
+        // The buttons may be swapped round. The top bit, which makes it negative, means it's down now.
+        let down = [VK_LBUTTON, VK_RBUTTON].iter().any(|key| GetAsyncKeyState(key.0 as i32) < 0);
+        (down, GetCursorPos(&mut at).is_ok().then_some((at.x, at.y)))
+    }
+}
+
+#[cfg(not(windows))]
+fn mouse() -> (bool, Option<(i32, i32)>) {
+    (false, None)
+}
+
+/// On another screen, a window takes up as much of it as it did of the last one. `held` is where the
+/// mouse let go of it. On the same screen it's left as the user has it.
+fn fit(window: &tauri::Window, held: Option<(i32, i32)>) -> anyhow::Result<()> {
+    let Some(app) = window.try_state::<App>() else { return Ok(()) };
+    if !window.is_visible()? || window.is_minimized()? || window.is_maximized()? || window.is_fullscreen()? {
+        return Ok(());
+    }
+    let (outer, inner) = (window.outer_size()?, window.inner_size()?);
+    let (corner, inside) = (window.outer_position()?, window.inner_position()?);
+    let known = |change: &mut dyn FnMut(&mut Placing)| {
+        app.placing.lock().unwrap().get_mut(window.label()).map(change);
+    };
+
+    // Windows changes its size again as it crosses to a screen with bigger or smaller writing, and that
+    // can come after it was put there. So this looks whether it's right, and if not, does it again.
+    let mut putting = None;
+    known(&mut |placing| putting = placing.put.take());
+    if let Some(put) = putting.filter(|put| held.is_none() && put.since.elapsed() < Duration::from_secs(2)) {
+        let near = |a: i32, b: i32| (a - b).abs() <= 2;
+        let right = near(outer.width as i32, put.size.0 as i32) && near(outer.height as i32, put.size.1 as i32) && near(corner.x, put.at.0) && near(corner.y, put.at.1);
+        if !right && put.tries > 0 {
+            known(&mut |placing| placing.put = Some(Putting { tries: put.tries - 1, ..put }));
+            return put_window(window, put);
+        }
+    }
+
+    // Held by its top row, or a picture that fills it, it belongs to the screen the mouse is on, even if more of it is on
+    // another. The edges are for changing its size, which doesn't move it.
+    let edge = (8.0 * window.scale_factor()?) as i32;
+    let bottom = inside.y + inner.height as i32 - edge;
+    let bar = held.filter(|(x, y)| (inside.x + edge..inside.x + inner.width as i32 - edge).contains(x) && (corner.y + edge..bottom).contains(y));
+    let over = |(x, y): (i32, i32)| {
+        window.available_monitors().ok()?.into_iter().find(|m| {
+            let (at, size) = (m.position(), m.size());
+            (at.x..at.x + size.width as i32).contains(&x) && (at.y..at.y + size.height as i32).contains(&y)
+        })
+    };
+    let Some(screen) = bar.and_then(over).or(window.current_monitor()?) else { return Ok(()) };
+    let name = screen.name().cloned().unwrap_or_else(|| format!("{:?}", screen.position()));
+    let work = screen.work_area();
+    let room = (work.size.width, work.size.height);
+    let (left, top) = (work.position.x, work.position.y);
+    let (right, bottom) = (left + room.0 as i32, top + room.1 as i32);
+    // Windows may have given it half or a quarter of the screen, which is left alone.
+    let sides = [(inside.x, left), (corner.y, top), (inside.x + inner.width as i32, right), (inside.y + inner.height as i32, bottom)];
+    let snapped = sides.iter().filter(|(a, b)| (a - b).abs() <= 2).count() >= 2;
+
+    let now = (outer.width as f64 / room.0 as f64, outer.height as f64 / room.1 as f64);
+    let (mut before, mut share) = (None, now);
+    known(&mut |placing| {
+        before = placing.screen.replace(name.clone());
+        if before.as_ref().is_some_and(|before| *before != name) && !snapped {
+            share = placing.share;
+        }
+        placing.share = share;
+    });
+    let same = before.as_ref() == Some(&name);
+    if same || snapped || (before.is_none() && window.label() == "main") {
+        return Ok(());
+    }
+    // A small window on a TV would be tiny on a laptop, so it doesn't go below its usual size, or the
+    // size it is now if that's less.
+    let first = AREAS.iter().find(|(area, ..)| *area == window.label()).map(|(_, _, size, _)| *size);
+    let usual = first.or(window.config().app.windows.first().map(|main| (main.width, main.height))).unwrap_or_default();
+    let (was, scale) = (window.scale_factor()?, screen.scale_factor());
+    let least = |now: u32, usual: f64| ((now as f64 / was).min(usual) * scale) as u32;
+    let size = part_of(room, share, (least(outer.width, usual.0), least(outer.height, usual.1)));
+    if size == (outer.width, outer.height) {
+        return Ok(());
+    }
+    // The bar stays under the mouse.
+    let x = bar.map_or(corner.x, |(x, _)| x - ((x - corner.x) as f64 * size.0 as f64 / outer.width as f64) as i32);
+    let at = (x.min(right - size.0 as i32).max(left), corner.y.min(bottom - size.1 as i32).max(top));
+    let put = Putting { at, size, since: Instant::now(), tries: 4 };
+    known(&mut |placing| placing.put = Some(put));
+    put_window(window, put)
+}
+
+fn put_window(window: &tauri::Window, Putting { at, size, .. }: Putting) -> anyhow::Result<()> {
+    let at = tauri::PhysicalPosition::new(at.0, at.1);
+    window.set_position(at)?;
+    // What goes round it depends on the screen, so this is asked once it's there.
+    let (outer, inner) = (window.outer_size()?, window.inner_size()?);
+    let frame = (outer.width.saturating_sub(inner.width), outer.height.saturating_sub(inner.height));
+    window.set_size(tauri::PhysicalSize::new(size.0.saturating_sub(frame.0), size.1.saturating_sub(frame.1)))?;
+    window.set_position(at)?;
+    Ok(())
+}
+
+/// The size that takes up a share of a screen, and never more than all of it. It's at least `least`, if
+/// there's plenty of room for that.
+fn part_of(room: (u32, u32), share: (f64, f64), least: (u32, u32)) -> (u32, u32) {
+    let side = |room: u32, share: f64, least: u32| {
+        let room = room as f64;
+        (room * share).max((room * 0.9).min(least as f64)).min(room).round() as u32
+    };
+    (side(room.0, share.0, least.0), side(room.1, share.1, least.1))
 }
 
 /// Remembers where a window is, for next time.
@@ -499,19 +870,21 @@ fn keep_place(window: &tauri::Window) -> anyhow::Result<()> {
     if window.is_minimized()? || window.label().starts_with("online-") {
         return Ok(());
     }
-    let place: Place = if window.is_fullscreen()? || window.is_maximized()? {
-        // Only the screen it was on is worth keeping, so next time it's in the middle of that.
+    let filled = window.is_fullscreen()? || window.is_maximized()?;
+    let place: Place = if filled {
+        // Its size says nothing, so when it's next made smaller it's in the middle of this screen.
         let Some(screen) = window.current_monitor()? else { return Ok(()) };
-        let (at, size) = (screen.position(), screen.size());
-        let (width, height) = (size.width * 3 / 5, size.height * 3 / 5);
-        Some((at.x + (size.width - width) as i32 / 2, at.y + (size.height - height) as i32 / 2, width, height))
+        Some(middle_of(&screen))
     } else {
         let (at, size) = (window.outer_position()?, window.inner_size()?);
         Some((at.x, at.y, size.width, size.height))
     };
     // The library can be busy, and the window mustn't wait for it.
-    let (library, name) = (app.library.clone(), format!("{}Place", window.label()));
-    std::thread::spawn(move || library.save_setting(&name, &place));
+    let (library, label) = (app.library.clone(), window.label().to_string());
+    std::thread::spawn(move || {
+        let _ = library.save_setting(&format!("{label}Place"), &place);
+        let _ = library.save_setting(&format!("{label}Filled"), &filled);
+    });
     Ok(())
 }
 
@@ -655,16 +1028,27 @@ struct Saving {
     old: Option<PathBuf>,
 }
 
+/// Tells every window that a sample was saved or deleted. The one it took the place of may have had another name.
+fn tell_samples(handle: &AppHandle, path: &Path, old: Option<&Path>) {
+    for path in [Some(path), old.filter(|old| *old != path)].into_iter().flatten() {
+        let _ = handle.emit("samples", path);
+    }
+}
+
 /// Saves a sample, in place of an old one if there is one, and returns where it went.
 #[tauri::command(async)]
-fn save_sample(app: State<App>, saving: Saving) -> Reply<PathBuf> {
+fn save_sample(app: State<App>, handle: AppHandle, saving: Saving) -> Reply<PathBuf> {
     let Saving { id, edit, beats, gain, looped, category, name, old } = saving;
-    plain_words(app.sampler.save(id, &edit, &beats, gain, looped, &category, &name, old.as_deref()))
+    let path = plain_words(app.sampler.save(id, &edit, &beats, gain, looped, &category, &name, old.as_deref()))?;
+    tell_samples(&handle, &path, old.as_deref());
+    Ok(path)
 }
 
 #[tauri::command(async)]
-fn delete_sample(app: State<App>, path: PathBuf) -> Reply<()> {
-    plain_words(app.sampler.delete(&path))
+fn delete_sample(app: State<App>, handle: AppHandle, path: PathBuf) -> Reply<()> {
+    plain_words(app.sampler.delete(&path))?;
+    tell_samples(&handle, &path, None);
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -701,10 +1085,10 @@ fn pad_places(app: State<App>) -> [f64; PADS + 1] {
     app.sampler.places()
 }
 
-/// The sampler is showing, so the sound device is kept ready for a while.
+/// The sampler is showing in this window, so the sound device is kept ready for a while.
 #[tauri::command]
-fn sampler_ready(app: State<App>, on: bool) {
-    app.desk.controls.ready.store(on, Relaxed);
+fn sampler_ready(window: WebviewWindow, app: State<App>, on: bool) {
+    app.ready(window.label(), on);
 }
 
 /// Shows the My Samples folder in File Explorer.
@@ -731,8 +1115,8 @@ fn keep_studio(app: State<App>, piece: Value) -> Reply<()> {
 }
 
 #[tauri::command(async)]
-fn studio_sound(app: State<App>, path: PathBuf) -> Reply<studio::Sound> {
-    plain_words(app.studio.sound(&path))
+fn studio_sound(app: State<App>, path: PathBuf, cut: Option<studio::Cut>) -> Reply<studio::Sound> {
+    plain_words(app.studio.sound(&path, cut.as_ref()))
 }
 
 #[tauri::command(async)]
@@ -786,7 +1170,9 @@ fn finish_groove(app: State<App>, handle: AppHandle, plan: Plan, as_song: bool, 
     plain_words((|| {
         if !as_song {
             let (sound, beats) = app.studio.finish(&plan)?;
-            return app.sampler.keep(&sound, &beats, plan.looped, &category, &name, old.as_deref());
+            let path = app.sampler.keep(&sound, &beats, plan.looped, &category, &name, old.as_deref())?;
+            tell_samples(&handle, &path, old.as_deref());
+            return Ok(path);
         }
         let path = app.studio.save_song(&plan, &category, &name, old.as_deref())?;
         app.library.add(std::slice::from_ref(&path))?;
@@ -799,19 +1185,35 @@ fn finish_groove(app: State<App>, handle: AppHandle, plan: Plan, as_song: bool, 
     })())
 }
 
+/// Tells the other windows about something that was changed in this one.
+fn share(window: &WebviewWindow, what: &str, value: impl Serialize) {
+    let _ = window.emit(what, json!({ "from": window.label(), "value": value }));
+}
+
 #[tauri::command]
-fn set_switches(app: State<App>, switches: Switches) {
+fn set_switches(window: WebviewWindow, app: State<App>, switches: Switches) {
+    share(&window, "switches", switches);
     app.desk.ask(Ask::Switches(switches));
 }
 
 #[tauri::command]
-fn set_sound(app: State<App>, sound: Sound) -> Reply<()> {
+fn set_sound(window: WebviewWindow, app: State<App>, sound: Sound) -> Reply<()> {
     sound.apply(&app.desk);
+    share(&window, "sound", sound);
     plain_words(app.library.save_setting("sound", &sound))
 }
 
+/// Changes some of the view, and leaves the rest as other windows may have made it.
 #[tauri::command]
-fn save_view(app: State<App>, view: Value) -> Reply<()> {
+fn change_view(window: WebviewWindow, app: State<App>, part: serde_json::Map<String, Value>) -> Reply<()> {
+    let _viewing = app.viewing.lock().unwrap();
+    share(&window, "view", &part);
+    let mut view: serde_json::Map<String, Value> = app.library.setting("view");
+    // These have to be there, even in the first one that's saved.
+    for name in ["list", "source", "sort"] {
+        view.entry(name).or_insert(Value::Null);
+    }
+    view.extend(part);
     plain_words(app.library.save_setting("view", &view))
 }
 
@@ -932,7 +1334,7 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         // The player is still fine without the keys.
         *keys.lock().unwrap() = MediaKeys::new(window.hwnd()?, desk.clone()).ok();
     }
-    app.manage(App { my_visuals: beside(&data, "My Visuals"), my_themes: beside(&data, "My Themes"), library, desk, finder, outside, cable, rack, sampler, studio, keys, site: Mutex::default(), creating: AtomicBool::new(false) });
+    app.manage(App { my_visuals: beside(&data, "My Visuals"), my_themes: beside(&data, "My Themes"), library, desk, finder, outside, cable, rack, sampler, studio, keys, site: Mutex::default(), creating: AtomicBool::new(false), shelf: Mutex::default(), sampling: Mutex::default(), viewing: Mutex::default(), placing: Mutex::default() });
     Ok(())
 }
 
@@ -959,6 +1361,22 @@ fn main() -> ExitCode {
         .plugin(tauri_plugin_dialog::init())
         .setup(set_up)
         .on_window_event(|window, event| {
+            if let (WindowEvent::Destroyed, label, Some(app)) = (event, window.label(), window.try_state::<App>()) {
+                // It didn't get to tidy up after itself.
+                app.ready(label, false);
+                app.placing.lock().unwrap().remove(label);
+                match label {
+                    "sampler" => app.sampler.stop_listening(),
+                    "studio" => app.studio.rest(),
+                    _ => {}
+                }
+                if is_area(label) || label == "visuals" {
+                    tell_open(window.app_handle(), Some(label));
+                }
+            }
+            if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
+                moved(window);
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     // The creator turns this back on when it hears, so if it's stuck, closing again works.
@@ -979,8 +1397,8 @@ fn main() -> ExitCode {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            everything, add_songs, remove_songs, change_list, fix_beat, press, position, set_switches, set_sound,
-            save_view, heard, visuals, forget_visuals, visual, save_visual, open_visuals, open_maths, outside, set_cable, effects, open_online, forget_online,
+            everything, add_songs, remove_songs, copies, remove_copies, find_beats, pause_beats, change_list, fix_beat, press, position, set_switches, set_sound,
+            change_view, open_area, shelve, shelved, carry, heard, visuals, forget_visuals, visual, save_visual, open_visuals, open_maths, outside, set_cable, effects, open_online, forget_online,
             delete_visual, creating, open_my_visuals, open_picture, picture, save_picture, fine_outline, grab, open_sample,
             sample_rhythm, sample_outline, listen_to_sample, tune_sample, stop_sample, save_sample, delete_sample,
             samples, set_pads, press_pad, release_pad, sample_hits, pad_places, sampler_ready, open_my_samples, themes, save_theme, open_theme, delete_theme, open_my_themes,
@@ -1001,4 +1419,23 @@ fn main() -> ExitCode {
             }
         });
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::part_of;
+
+    #[test]
+    fn a_window_takes_up_as_much_of_each_screen() {
+        // Most of a 4K TV, then a laptop, and back again.
+        let (tv, laptop) = ((3840, 2080), (1920, 1020));
+        let share = (3300.0 / 3840.0, 1950.0 / 2080.0);
+        let usual = (1475, 1075);
+        assert_eq!(part_of(laptop, share, usual), (1650, 956));
+        assert_eq!(part_of(tv, share, (1180, 860)), (3300, 1950));
+        // One that's bigger than its screen comes down to fit.
+        assert_eq!(part_of(laptop, (1.7, 0.5), (0, 0)), (1920, 510));
+        // A small one on the TV isn't tiny on the laptop.
+        assert_eq!(part_of(laptop, (0.31, 0.41), usual), (1475, 918));
+    }
 }

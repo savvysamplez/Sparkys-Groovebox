@@ -272,7 +272,7 @@ fn the_studio_gives_way_to_the_music() {
     let (mut deck, controls, send, _returned) = deck();
     controls.set_volume(1.0);
     let sound = steady(8_000, 5 * RATE);
-    let clip = Clip { sound, track: 0, at: 0, len: 5 * RATE, every: 5 * RATE };
+    let clip = Clip { sound, track: 0, at: 0, len: 5 * RATE, every: 5 * RATE, skip: 0 };
     let score = Arc::new(Score::new(vec![clip], 5 * RATE, RATE as f64 / 2.0, [1.0; 8], true));
     send.send(Command::Start { number: 1, timeline: Arc::new(Timeline::solo(song(120.0, 220.0, 60))), at: 0 }).unwrap();
     controls.playing.store(true, Relaxed);

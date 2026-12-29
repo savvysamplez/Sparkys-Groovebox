@@ -1,15 +1,19 @@
+import { useEffect, useRef, useState } from "react";
 import { useArea } from "./Area";
-import { engine, type Cable, type View } from "./engine";
-import { GRAB, GrabLength, GRID, GridChoice } from "./Controls";
+import { SIZES, WRITING, type Writing } from "./bigness";
+import { engine, type Cable, type Progress, type View } from "./engine";
+import { Choice, Dial, GRAB, GrabLength, GRID, GridChoice, percent } from "./Controls";
+import { checkedKeys } from "./actions";
+import { KeysChoice } from "./ShortcutsPage";
 import { ThemePanel, type ThemeProps } from "./ThemePanel";
 
-type Choice = { name: string; hint: string; on: boolean; flip: Partial<View> };
-type Props = { theming: Omit<ThemeProps, "view" | "attempt" | "onChange">; view: View; cable: Cable; attempt: (work: Promise<unknown>) => void; onChange: (part: Partial<View>) => void; onClose: () => void };
+type Switch = { name: string; hint: string; on: boolean; flip: Partial<View> };
+type Props = { theming: Omit<ThemeProps, "view" | "attempt" | "onChange">; view: View; cable: Cable; progress: Progress; onCopies: () => void; attempt: (work: Promise<unknown>) => void; onChange: (part: Partial<View>) => void; onKeys: () => void; onClose: () => void };
 
 /** Choices that are made once and left alone. It takes the place of the songs. */
-export function Options({ theming, view, cable, attempt, onChange, onClose }: Props) {
+export function Options({ theming, view, cable, progress, onCopies, attempt, onChange, onKeys, onClose }: Props) {
   const [turntables, arm, names] = [!!view.turntables, view.arm ?? true, view.names ?? true];
-  const groups: { name: string; choices: Choice[] }[] = [
+  const groups: { name: string; choices: Switch[] }[] = [
     {
       name: "Turntables",
       choices: [
@@ -32,6 +36,27 @@ export function Options({ theming, view, cable, attempt, onChange, onClose }: Pr
       </div>
       <div className="scroll">
         <ThemePanel {...theming} view={view} attempt={attempt} onChange={onChange} />
+        <Size writing={view.writing ?? WRITING} onChange={(writing) => onChange({ writing })} />
+        <KeysChoice keys={checkedKeys(view.keys)} onOpen={onKeys} />
+        <section>
+          <h3>Your songs</h3>
+          <div className="row">
+            <span>
+              Find BPMs by itself
+              <small>It’s work for a slow PC. When this is off, only songs you play, or right-click and ask for, are done.</small>
+            </span>
+            <button className="switch" role="switch" aria-label="Find BPMs by itself" aria-checked={!progress.paused} onClick={() => attempt(engine.pauseBeats(!progress.paused))} />
+          </div>
+          <div className="row">
+            <span>
+              Songs you have more than once
+              <small>Takes out the extra ones, all in one go. Your files stay where they are.</small>
+            </span>
+            <button className="box" onClick={onCopies}>
+              Remove duplicates…
+            </button>
+          </div>
+        </section>
         {groups.map((group) => (
           <section key={group.name}>
             <h3>{group.name}</h3>
@@ -66,6 +91,69 @@ export function Options({ theming, view, cable, attempt, onChange, onClose }: Pr
         </section>
       </div>
     </section>
+  );
+}
+
+/** How big the writing and buttons are, in every window. */
+function Size({ writing, onChange }: { writing: Writing; onChange: (writing: Writing) => void }) {
+  const { own, grow, size } = writing;
+  return (
+    <section>
+      <h3>Size of writing and buttons</h3>
+      <div className="row">
+        <span>
+          {own ? "Always the size I choose" : "Grow with the window"}
+          <small>{own ? "It’s the same in every window, unless you zoom one or it’s too small." : "They get bigger as you make a window bigger, so they’re easy to read on a TV."}</small>
+        </span>
+        <Choice name="Size of writing and buttons" value={own ? "own" : "grow"} all={[["grow", "Automatic"], ["own", "My own size"]]} onChange={(to) => onChange({ ...writing, own: to === "own" })} />
+      </div>
+      <div className="row">
+        <span>
+          {own ? "How big" : "How much they grow"}
+          <small>{own ? "100% is the usual size." : "At 0% they stay the usual size. At 100% they grow as much as the window does."} It changes when you let go. To zoom one window, hold Ctrl and turn the mouse wheel. There are keys for it too, in Keyboard shortcuts.</small>
+        </span>
+        {own ? (
+          <LetGo key="size" name="How big" value={size} min={SIZES.least} max={SIZES.most} plain={WRITING.size} onChange={(size) => onChange({ ...writing, size })} />
+        ) : (
+          <LetGo key="grow" name="How much they grow" value={grow} min={0} max={1} plain={WRITING.grow} onChange={(grow) => onChange({ ...writing, grow })} />
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** A slider that only counts once it's let go of, or it would move from under the mouse as everything changed size. */
+function LetGo({ name, value, min, max, plain, onChange }: { name: string; value: number; min: number; max: number; plain: number; onChange: (x: number) => void }) {
+  const [now, setNow] = useState(value);
+  useEffect(() => setNow(value), [value]);
+  const box = useRef<HTMLDivElement>(null);
+  const done = useRef(() => {});
+  done.current = () => now !== value && onChange(now);
+  useEffect(() => {
+    // The browser's own "change" comes when a slider is let go of. React's comes all the way along.
+    const slider = box.current!;
+    const change = () => setTimeout(() => done.current());
+    slider.addEventListener("change", change);
+    slider.addEventListener("dblclick", change);
+    // The wheel has no letting go, so it counts once it's been still for a moment.
+    let still = 0;
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return;
+      clearTimeout(still);
+      still = window.setTimeout(() => done.current(), 500);
+    };
+    slider.addEventListener("wheel", wheel, { passive: true });
+    return () => {
+      clearTimeout(still);
+      slider.removeEventListener("wheel", wheel);
+      slider.removeEventListener("change", change);
+      slider.removeEventListener("dblclick", change);
+    };
+  }, []);
+  return (
+    <div className="letGo" ref={box}>
+      <Dial name={name} value={now} min={min} max={max} step={0.05} plain={plain} show={percent} onChange={setNow} />
+    </div>
   );
 }
 

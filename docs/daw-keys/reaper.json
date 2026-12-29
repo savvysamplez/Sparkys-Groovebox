@@ -1,0 +1,1088 @@
+{
+ "program": "REAPER",
+ "version": "7.86",
+ "actions": {
+  "play_stop": {
+   "keys": [
+    "Space"
+   ],
+   "note": "Main transport. Stopping returns the play cursor to the playback start.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "play_pause": {
+   "keys": [
+    "Enter",
+    "Ctrl+Space"
+   ],
+   "note": "Main transport. Pausing leaves the play cursor where playback paused.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "play_from_start_or_last_position": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "stop": {
+   "keys": [
+    "Space"
+   ],
+   "note": "Main transport, while playing. The same key starts playback when stopped.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "record": {
+   "keys": [
+    "Ctrl+R"
+   ],
+   "note": "Main transport. Press again to end recording.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "go_to_start": {
+   "keys": [
+    "Home",
+    "W"
+   ],
+   "note": "Main transport. Goes to the project start.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "go_to_end": {
+   "keys": [
+    "End"
+   ],
+   "note": "",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "loop_on_off": {
+   "keys": [
+    "R"
+   ],
+   "note": "Main transport. Toggles repeat.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "metronome_on_off": {
+   "keys": null,
+   "note": "no default",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": null
+  },
+  "tap_tempo": {
+   "keys": null,
+   "note": "no default",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": null
+  },
+  "undo": {
+   "keys": [
+    "Ctrl+Z"
+   ],
+   "note": "Main window. Undoes the last edit.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "redo": {
+   "keys": [
+    "Ctrl+Shift+Z"
+   ],
+   "note": "Main window. Redoes the last undone edit.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "cut": {
+   "keys": [
+    "Ctrl+X"
+   ],
+   "note": "Arrange view, with media items selected.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "copy": {
+   "keys": [
+    "Ctrl+C"
+   ],
+   "note": "Arrange view, with media items selected.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "paste": {
+   "keys": [
+    "Ctrl+V"
+   ],
+   "note": "Arrange view. Pastes at the edit cursor.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "duplicate": {
+   "keys": [
+    "Ctrl+D"
+   ],
+   "note": "",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "delete": {
+   "keys": [
+    "Delete"
+   ],
+   "note": "Arrange view for selected items, or MIDI editor for selected notes.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "select_all": {
+   "keys": [
+    "Ctrl+A"
+   ],
+   "note": "Selects all tracks with track control panel focus, all notes in the MIDI editor, or all points in the focused envelope.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "deselect": {
+   "keys": [
+    "Left Click",
+    "Alt+Left Click"
+   ],
+   "note": "Click empty track background in Arrange view to deselect items and move the edit cursor. Alt-click empty piano roll space to deselect notes.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "rename": {
+   "keys": null,
+   "note": "no default",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": null
+  },
+  "split_at_cursor": {
+   "keys": [
+    "S"
+   ],
+   "note": "Arrange view. Splits selected items at the edit cursor.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "join_or_consolidate": {
+   "keys": [
+    "Ctrl+Shift+G"
+   ],
+   "note": "Glues items within the time selection.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "group": {
+   "keys": [
+    "G"
+   ],
+   "note": "Arrange view. Groups selected media items.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "ungroup": {
+   "keys": [
+    "U"
+   ],
+   "note": "",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "mute_or_deactivate_clip": {
+   "keys": [
+    "Alt+M"
+   ],
+   "note": "Items or tracks, whichever is in use.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "reverse": {
+   "keys": null,
+   "note": "no default",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": null
+  },
+  "quantize": {
+   "keys": [
+    "Q"
+   ],
+   "note": "In the MIDI editor.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "nudge_left": {
+   "keys": [
+    "Numpad 4"
+   ],
+   "note": "Arrange view. Moves selected items and their contents left.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "nudge_right": {
+   "keys": [
+    "Numpad 6"
+   ],
+   "note": "Arrange view. Moves selected items and their contents right.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "nudge_fine_left": {
+   "keys": null,
+   "note": "no default",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": null
+  },
+  "nudge_fine_right": {
+   "keys": null,
+   "note": "no default",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": null
+  },
+  "transpose_up": {
+   "keys": [
+    "Shift+0",
+    "Ctrl+Up",
+    "Numpad 8"
+   ],
+   "note": "Shift+0 raises selected items a semitone in Arrange view. The other keys raise selected notes a semitone in the MIDI editor.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "transpose_down": {
+   "keys": [
+    "Shift+9",
+    "Ctrl+Down",
+    "Numpad 2"
+   ],
+   "note": "Shift+9 lowers selected items a semitone in Arrange view. The other keys lower selected notes a semitone in the MIDI editor.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "transpose_octave_up": {
+   "keys": [
+    "Alt+Numpad 8"
+   ],
+   "note": "MIDI editor. Raises selected notes one octave.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "transpose_octave_down": {
+   "keys": [
+    "Alt+Numpad 2"
+   ],
+   "note": "MIDI editor. Lowers selected notes one octave.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "loop_selection": {
+   "keys": [
+    "Left Drag",
+    "Alt+Left Drag",
+    "Ctrl+Double Click"
+   ],
+   "note": "Drag on the main or MIDI editor ruler to set loop points. Alt-drag the main ruler to set loop points and the time selection together. Ctrl-double-click an Arrange view media item to use its bounds.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "new_audio_track": {
+   "keys": [
+    "Ctrl+T"
+   ],
+   "note": "Main window. Inserts a standard track.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "new_instrument_or_midi_track": {
+   "keys": null,
+   "note": "no default",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": null
+  },
+  "delete_track": {
+   "keys": [
+    "Delete"
+   ],
+   "note": "Main window. Use track panel or mixer focus with tracks selected.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "mute_track": {
+   "keys": [
+    "Alt+M"
+   ],
+   "note": "Items or tracks, whichever is in use.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "solo_track": {
+   "keys": null,
+   "note": "no default",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": null
+  },
+  "arm_track": {
+   "keys": null,
+   "note": "no default",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": null
+  },
+  "next_track": {
+   "keys": [
+    "Ctrl+Alt+Down"
+   ],
+   "note": "Main window. Selects the next track.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "previous_track": {
+   "keys": [
+    "Ctrl+Alt+Up"
+   ],
+   "note": "Main window. Selects the previous track.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "zoom_in_horizontal": {
+   "keys": [
+    "+",
+    "Up",
+    "Wheel"
+   ],
+   "note": "Arrange view. The MIDI editor also supports Numpad +.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "zoom_out_horizontal": {
+   "keys": [
+    "-",
+    "Down",
+    "Wheel"
+   ],
+   "note": "Arrange view. The MIDI editor also supports Numpad -.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "zoom_in_vertical": {
+   "keys": [
+    "Page Up"
+   ],
+   "note": "Arrange view raises tracks to a larger common height. MIDI editor increases vertical zoom.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "zoom_out_vertical": {
+   "keys": [
+    "Page Down"
+   ],
+   "note": "Arrange view lowers tracks to a smaller common height. MIDI editor decreases vertical zoom.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "zoom_to_fit_all": {
+   "keys": [
+    "Ctrl+Page Down"
+   ],
+   "note": "Arrange view. Fits the project's full length.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "zoom_to_selection": {
+   "keys": [
+    "Ctrl+Page Up",
+    "Ctrl+Numpad +"
+   ],
+   "note": "Arrange view. Fits the current time selection.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "snap_on_off": {
+   "keys": [
+    "Alt+S"
+   ],
+   "note": "Arrange view. Toggles snapping.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "grid_narrower": {
+   "keys": null,
+   "note": "no default",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": null
+  },
+  "grid_wider": {
+   "keys": null,
+   "note": "no default",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": null
+  },
+  "full_screen": {
+   "keys": [
+    "F11"
+   ],
+   "note": "Main window. Toggles full-screen mode.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "show_browser": {
+   "keys": [
+    "Ctrl+Alt+X"
+   ],
+   "note": "Main window. Opens Media Explorer.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "show_mixer": {
+   "keys": [
+    "Ctrl+M"
+   ],
+   "note": "Main window. Toggles the mixer.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "show_device_or_effects": {
+   "keys": [
+    "Shift+F"
+   ],
+   "note": "Main window. Opens the FX browser.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "switch_main_view": {
+   "keys": null,
+   "note": "no default",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": null
+  },
+  "whole_interface_zoom_in": {
+   "keys": null,
+   "note": "no default",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": null
+  },
+  "whole_interface_zoom_out": {
+   "keys": null,
+   "note": "no default",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": null
+  },
+  "close_window": {
+   "keys": [
+    "Esc"
+   ],
+   "note": "Closes the focused track routing window.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "new_project": {
+   "keys": [
+    "Ctrl+N"
+   ],
+   "note": "Main window.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "open_project": {
+   "keys": [
+    "Ctrl+O"
+   ],
+   "note": "Main window.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "save": {
+   "keys": [
+    "Ctrl+S"
+   ],
+   "note": "Main window. Saves the project.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "save_as": {
+   "keys": [
+    "Ctrl+Alt+S"
+   ],
+   "note": "",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "export_or_render": {
+   "keys": [
+    "Ctrl+Alt+R"
+   ],
+   "note": "Main window. Opens Render to File.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "preferences": {
+   "keys": [
+    "Ctrl+P"
+   ],
+   "note": "Main window. Opens application preferences.",
+   "from": "Reaper 7.86's own list (Shift+F1)",
+   "official": true
+  },
+  "find_or_search": {
+   "keys": [
+    "?"
+   ],
+   "note": "Main window. Opens the searchable Actions list.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "show_all_commands": {
+   "keys": [
+    "?"
+   ],
+   "note": "Main window. Opens the Actions list.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "computer_keyboard_as_piano_on_off": {
+   "keys": [
+    "Alt+B"
+   ],
+   "note": "Main window. Shows or hides the Virtual MIDI Keyboard. Focus it to play from the computer keyboard.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "computer_keyboard_octave_down": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "computer_keyboard_octave_up": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "wheel_plain": {
+   "keys": [
+    "Wheel"
+   ],
+   "note": "Arrange view or MIDI editor. Zooms horizontally.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "wheel_ctrl": {
+   "keys": [
+    "Ctrl+Wheel"
+   ],
+   "note": "Arrange view or MIDI editor. Zooms vertically.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "wheel_shift": {
+   "keys": [
+    "Shift+Wheel"
+   ],
+   "note": "Media Explorer. Scrolls a zoomed preview waveform.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "wheel_alt": {
+   "keys": [
+    "Alt+Wheel"
+   ],
+   "note": "Arrange view or MIDI editor. Scrolls horizontally.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "wheel_ctrl_shift": {
+   "keys": [
+    "Ctrl+Shift+Wheel"
+   ],
+   "note": "Arrange view. Changes the height of selected tracks.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "wheel_ctrl_alt": {
+   "keys": [
+    "Ctrl+Alt+Wheel"
+   ],
+   "note": "Arrange view or MIDI editor. Scrolls vertically.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "drag_fine_adjust": {
+   "keys": [
+    "Ctrl+Left Drag",
+    "Alt+Shift+Left Drag"
+   ],
+   "note": "Ctrl-drag a track fader or FX parameter for fine control. Alt+Shift-drag a media item vertically for fine pitch adjustment.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "drag_copy": {
+   "keys": [
+    "Ctrl+Left Drag",
+    "Ctrl+Shift+Left Drag"
+   ],
+   "note": "Arrange view items or razor areas. Adding Shift bypasses snap. Ctrl-drag also copies notes in the MIDI editor.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  "drag_ignore_snap": {
+   "keys": [
+    "Shift+Left Drag"
+   ],
+   "note": "Arrange view media items or razor areas, or MIDI editor notes.",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  }
+ },
+ "more": [
+  {
+   "does": "Mark a passage for razor editing",
+   "keys": [
+    "Alt+Right Drag"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Add another razor edit area",
+   "keys": [
+    "Alt+Shift+Right Drag"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Split at time selection or razor edit edges",
+   "keys": [
+    "Shift+S"
+   ],
+   "where": "Arrange view",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Insert a marker at the current position",
+   "keys": [
+    "M"
+   ],
+   "where": "Main window",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Insert a marker and open its name field",
+   "keys": [
+    "Shift+M"
+   ],
+   "where": "Main window",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Create a region from the time selection",
+   "keys": [
+    "Shift+R"
+   ],
+   "where": "Arrange view",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Jump to the next transient in the selected item",
+   "keys": [
+    "Tab"
+   ],
+   "where": "Arrange view",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Jump to the previous transient in the selected item",
+   "keys": [
+    "Shift+Tab"
+   ],
+   "where": "Arrange view",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Cycle ripple editing modes",
+   "keys": [
+    "Alt+P"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Toggle automatic crossfades",
+   "keys": [
+    "Alt+X"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Move the source within an item",
+   "keys": [
+    "Alt+Left Drag"
+   ],
+   "where": "Arrange view, media item body",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Stretch media inside a razor edit area",
+   "keys": [
+    "Alt+Left Drag"
+   ],
+   "where": "Arrange view, razor edit edge",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Copy an item to a newly rendered file",
+   "keys": [
+    "Ctrl+Alt+Left Drag"
+   ],
+   "where": "Arrange view, media item body",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Copy a MIDI item with shared source data",
+   "keys": [
+    "Ctrl+Alt+Shift+Left Drag"
+   ],
+   "where": "Arrange view, MIDI item body",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Open properties for selected media items",
+   "keys": [
+    "F2"
+   ],
+   "where": "Arrange view",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Open the active take FX chain",
+   "keys": [
+    "Shift+E"
+   ],
+   "where": "Arrange view",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Switch to the next take",
+   "keys": [
+    "T"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Switch to the previous take",
+   "keys": [
+    "Shift+T"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Delete the active take",
+   "keys": [
+    "X"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Keep only the active take",
+   "keys": [
+    "Alt+Shift+T"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Open the inline MIDI editor",
+   "keys": [
+    "E"
+   ],
+   "where": "Arrange view, selected MIDI item",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Switch to piano roll view",
+   "keys": [
+    "Alt+1"
+   ],
+   "where": "MIDI editor",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Switch to event list view",
+   "keys": [
+    "Alt+3"
+   ],
+   "where": "MIDI editor",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Switch to notation view",
+   "keys": [
+    "Alt+4"
+   ],
+   "where": "MIDI editor",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Open selected note properties",
+   "keys": [
+    "Ctrl+F2"
+   ],
+   "where": "MIDI editor",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Send all-notes-off messages",
+   "keys": [
+    "F3"
+   ],
+   "where": "Arrange view or MIDI editor",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Bypass one plug-in",
+   "keys": [
+    "Shift+Left Click"
+   ],
+   "where": "Mixer FX slot",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Toggle a plug-in's offline state",
+   "keys": [
+    "Ctrl+Shift+Left Click"
+   ],
+   "where": "Mixer FX slot",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Show the routing matrix",
+   "keys": [
+    "Alt+R"
+   ],
+   "where": "Main window",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Show the track grouping matrix",
+   "keys": [
+    "Ctrl+Alt+G"
+   ],
+   "where": "Main window",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Open snap and grid settings",
+   "keys": [
+    "Alt+L"
+   ],
+   "where": "Arrange view",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Toggle grid lines",
+   "keys": [
+    "Alt+G"
+   ],
+   "where": "Arrange view",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Toggle whether grouping affects edits",
+   "keys": [
+    "Alt+Shift+G"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Open the Undo History window",
+   "keys": [
+    "Ctrl+Alt+Z"
+   ],
+   "where": "Main window",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Open the current shortcut and mouse modifier list in a browser",
+   "keys": [
+    "Shift+F1"
+   ],
+   "where": "Main window",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Open a new project tab",
+   "keys": [
+    "Ctrl+Alt+N"
+   ],
+   "where": "Main window",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Save a new numbered project version",
+   "keys": [
+    "Ctrl+Alt+Shift+S"
+   ],
+   "where": "Main window",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Open project settings",
+   "keys": [
+    "Alt+Enter"
+   ],
+   "where": "Main window",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Play while skipping the loop selection",
+   "keys": [
+    "Alt+Space"
+   ],
+   "where": "Main transport",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Clear the time or loop selection",
+   "keys": [
+    "Esc"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Move the edit cursor a small amount left",
+   "keys": [
+    "Ctrl+Left"
+   ],
+   "where": "Main window",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Move the edit cursor a small amount right",
+   "keys": [
+    "Ctrl+Right"
+   ],
+   "where": "Main window",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Move selected items down one track",
+   "keys": [
+    "Numpad 2"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Move selected items up one track",
+   "keys": [
+    "Numpad 8"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Slide source contents left within an item's edges",
+   "keys": [
+    "Numpad 1"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Slide source contents right within an item's edges",
+   "keys": [
+    "Numpad 3"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Cut just the selected items' portions inside the time selection",
+   "keys": [
+    "Ctrl+Shift+X"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Copy just the selected items' portions inside the time selection",
+   "keys": [
+    "Ctrl+Shift+C"
+   ],
+   "where": "Arrange view",
+   "from": "https://dlx.reaper.fm/userguide/html/",
+   "official": true
+  },
+  {
+   "does": "Open the time-position jump dialog",
+   "keys": [
+    "Ctrl+J"
+   ],
+   "where": "Main window",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  },
+  {
+   "does": "Toggle the Navigator overview",
+   "keys": [
+    "Ctrl+Alt+V"
+   ],
+   "where": "Main window",
+   "from": "https://shortcut-tools.com/en/shortcuts/reaper/",
+   "official": false
+  }
+ ]
+}

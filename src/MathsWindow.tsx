@@ -7,6 +7,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState } from "react";
 import type { Look } from "./create";
 import { MathsPanel, type Page } from "./MathsPanel";
+import { WindowBar } from "./WindowBar";
 
 /** Sent by the creator, when this window opens and each time any of it changes. */
 export type MathsShowing = {
@@ -76,9 +77,13 @@ export function MathsWindow() {
     };
   }, []);
 
-  if (!look || !page) return null;
+  if (!look || !page) return <WindowBar />;
   return (
-    <div className="mathsWindow">
+    <div className="mathsWindow ownWindow">
+      <WindowBar />
+      <div className="heading">
+        <h2>Maths</h2>
+      </div>
       <MathsPanel
         look={look}
         page={page}

@@ -12,11 +12,15 @@ use std::{
 use anyhow::{Context, Result};
 use groovebox_engine::{analyse::Beats, decode, song::Findings};
 use rusqlite::{params, types::Value, Connection, OptionalExtension, Row};
-use serde::{de::DeserializeOwned, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-const PLAYABLE: [&str; 9] = ["mp3", "m4a", "aac", "flac", "wav", "aif", "aiff", "ogg", "oga"];
+use crate::copies::{self, Copy, Entry};
+
+const PLAYABLE: [&str; 21] = [
+    "mp3", "mp2", "m4a", "m4r", "aac", "flac", "wav", "wave", "aif", "aiff", "aifc", "caf", "ogg", "oga", "opus", "weba", "mka", "wma", "wv", "ape", "alac",
+];
 /// Music this player can't read. It's counted so the user is told, not left wondering.
-const NOT_PLAYABLE: [&str; 7] = ["wma", "opus", "ape", "wv", "m4p", "mpc", "dsf"];
+const NOT_PLAYABLE: [&str; 4] = ["m4p", "mpc", "dsf", "dff"];
 
 pub fn is_playable(path: &Path) -> bool {
     path.extension().is_some_and(|e| PLAYABLE.iter().any(|p| e.eq_ignore_ascii_case(p)))
@@ -66,6 +70,13 @@ pub struct Added {
 pub struct Progress {
     pub done: i64,
     pub total: i64,
+}
+
+/// A song to keep, and copies of it to take out.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Swap {
+    pub keep: i64,
+    pub remove: Vec<i64>,
 }
 
 /// What it takes to load a song.
@@ -264,6 +275,65 @@ impl Library {
         Ok(work.commit()?)
     }
 
+    // ---- Copies ----
+
+    /// Groups of songs that are here more than once, with the best one at the front of each.
+    /// With some songs in `of`, only the groups that have one of those.
+    pub fn copies(&self, of: &[i64]) -> Result<Vec<Vec<Copy>>> {
+        let songs: Vec<Entry> = {
+            let db = self.db();
+            let mut query = db.prepare_cached(
+                "SELECT id, path, title, artist, seconds, size, missing OR problem IS NOT NULL, nudge != 0 OR bar_shift != 0, checked
+                 FROM songs WHERE removed = 0",
+            )?;
+            let rows = query
+                .query_map([], |r| {
+                    Ok(Entry {
+                        id: r.get(0)?,
+                        path: r.get(1)?,
+                        title: r.get(2)?,
+                        artist: r.get(3)?,
+                        seconds: r.get(4)?,
+                        size: r.get(5)?,
+                        broken: r.get(6)?,
+                        fixed: r.get(7)?,
+                        checked: r.get(8)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            rows
+        };
+        let mut found = copies::find(&songs); // which reads files, so the library isn't held up
+        if !of.is_empty() {
+            let of: HashSet<i64> = of.iter().copied().collect();
+            found.retain(|group| group.iter().any(|c| of.contains(&c.id)));
+        }
+        Ok(found)
+    }
+
+    /// Takes out copies of songs, and gives the one that's kept their places in the user's lists.
+    /// The files stay where they are. Returns the ones that went.
+    pub fn remove_copies(&self, swaps: &[Swap]) -> Result<Vec<i64>> {
+        let mut db = self.db();
+        let work = db.transaction()?;
+        let mut gone = Vec::new();
+        for Swap { keep, remove } in swaps {
+            let kept: Option<i64> = work.query_row("SELECT id FROM songs WHERE id = ?1 AND removed = 0", [keep], |r| r.get(0)).optional()?;
+            if kept.is_none() || gone.contains(keep) {
+                continue; // one always has to stay
+            }
+            for id in remove.iter().filter(|id| *id != keep) {
+                // It's ignored where the kept one is already in the list.
+                work.execute("UPDATE OR IGNORE list_songs SET song = ?1 WHERE song = ?2", [keep, id])?;
+                work.execute("DELETE FROM list_songs WHERE song = ?1", [id])?;
+                work.execute("UPDATE songs SET removed = 1 WHERE id = ?1", [id])?;
+                gone.push(*id);
+            }
+        }
+        work.commit()?;
+        Ok(gone)
+    }
+
     // ---- Titles, artists and lengths ----
 
     pub fn untagged(&self, most: usize) -> Result<Vec<(i64, PathBuf)>> {
@@ -292,8 +362,8 @@ impl Library {
 
     // ---- Beats ----
 
-    /// The next song to find beats in. Songs in `first` go before the rest.
-    pub fn next_unchecked(&self, first: &[i64]) -> Result<Option<(i64, PathBuf)>> {
+    /// The next song to find beats in. Songs in `first` go before the rest, if the rest are wanted at all.
+    pub fn next_unchecked(&self, first: &[i64], rest: bool) -> Result<Option<(i64, PathBuf)>> {
         let db = self.db();
         let get = |r: &Row| Ok((r.get(0)?, PathBuf::from(r.get::<_, String>(1)?)));
         const TODO: &str = "SELECT id, path FROM songs WHERE checked = 0 AND removed = 0 AND missing = 0";
@@ -302,6 +372,9 @@ impl Library {
             if let Some(song) = query.query_row([id], get).optional()? {
                 return Ok(Some(song));
             }
+        }
+        if !rest {
+            return Ok(None);
         }
         let mut query = db.prepare_cached(&format!("{TODO} ORDER BY tries, id LIMIT 1"))?;
         Ok(query.query_row([], get).optional()?)

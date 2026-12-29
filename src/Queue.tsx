@@ -3,6 +3,7 @@ import { clock, engine, plural, type Now, type Progress, type Queued, type Song,
 import { Fold, Grow, useArea } from "./Area";
 import { Icon } from "./icons";
 import { useReorder } from "./Reorder";
+import { Tool } from "./Tip";
 
 type Props = {
   now: Now;
@@ -12,11 +13,12 @@ type Props = {
   sourceName: string;
   onSwitches: (switches: Switches) => void;
   onMenu: (e: MouseEvent, queued: Queued) => void;
+  onPause: (paused: boolean) => void;
 };
 
 const LIMITS = [2, 4, 6, 8, 10, 12, 16];
 
-export function Queue({ now, songs, switches, progress, sourceName, onSwitches, onMenu }: Props) {
+export function Queue({ now, songs, switches, progress, sourceName, onSwitches, onMenu, onPause }: Props) {
   const { queue } = now;
   const seconds = queue.reduce((sum, q) => sum + (songs.get(q.id)?.seconds ?? 0), 0);
 
@@ -82,12 +84,22 @@ export function Queue({ now, songs, switches, progress, sourceName, onSwitches, 
       <div className="progress">
         {progress.total > 0 && (
           <>
-            <small>
-              {finished
-                ? `Beats checked in all ${plural(progress.total, "song")}`
-                : `Finding beats: ${progress.done.toLocaleString("en-GB")} of ${plural(progress.total, "song")}`}
-            </small>
-            {!finished && <progress value={progress.done} max={progress.total} aria-label="Finding beats" />}
+            <div className="row">
+              <small>
+                {finished
+                  ? `BPMs checked in all ${plural(progress.total, "song")}`
+                  : progress.asked > 0 && progress.paused
+                    ? `Finding BPMs: ${plural(progress.asked, "song")} to go`
+                    : `${progress.paused ? "BPMs paused" : "Finding BPMs"}: ${progress.done.toLocaleString("en-GB")} of ${plural(progress.total, "song")}`}
+              </small>
+              {!finished &&
+                (progress.paused && progress.asked === 0 ? (
+                  <Tool icon="play" name="Find BPMs" hint="Carries on with the rest of your songs" onClick={() => onPause(false)} />
+                ) : (
+                  <Tool icon="pause" name="Pause finding BPMs" hint="Stops after the song it’s on. Songs you play, or ask for, still get done" onClick={() => onPause(true)} />
+                ))}
+            </div>
+            {!finished && <progress value={progress.done} max={progress.total} aria-label="Finding BPMs" />}
           </>
         )}
       </div>

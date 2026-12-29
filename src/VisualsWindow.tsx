@@ -9,6 +9,11 @@ import type { Now, Outside, Watch } from "./engine";
 import { whatsOn } from "./sites";
 import type { Source } from "./show";
 import { Visuals } from "./Visuals";
+import type { Keys } from "./actions";
+import type { Writing } from "./bigness";
+import { useKeys } from "./shortcuts";
+import { WindowBar } from "./WindowBar";
+import { useWriting } from "./writing";
 
 /** Sent by the player, when this window opens and each time any of it changes. */
 export type Showing = {
@@ -22,6 +27,12 @@ export type Showing = {
   canForget: boolean;
   /** Whether to say what each visual is called and who made it. */
   names: boolean;
+  /** How long each one stays, in seconds, or 0 for the whole song. */
+  stay: number;
+  /** How big the writing and buttons are, from Options. */
+  writing?: Writing;
+  /** The user's shortcuts. */
+  keys?: Keys;
 };
 
 /** Sent to the player. */
@@ -29,6 +40,7 @@ export type FromVisuals =
   | { do: "ready" | "make" | "choose" | "forget" | "toggle" }
   | { do: "watch"; watch: Watch }
   | { do: "names"; on: boolean }
+  | { do: "stay"; stay: number }
   | { do: "add"; paths: string[] }
   | { do: "say"; text: string };
 
@@ -62,7 +74,10 @@ export function VisualsWindow() {
     return () => stops.forEach((stop) => stop.then((off) => off()));
   }, []);
 
-  if (!now || !outside || !showing) return null;
+  const zoomed = useWriting(showing?.writing);
+  useKeys(showing?.keys);
+
+  if (!now || !outside || !showing) return <WindowBar />;
   return (
     <>
       <Visuals
@@ -70,6 +85,7 @@ export function VisualsWindow() {
         {...showing}
         onWatch={(watch) => ask({ do: "watch", watch })}
         onNames={(on) => ask({ do: "names", on })}
+        onStay={(stay) => ask({ do: "stay", stay })}
         onMake={() => ask({ do: "make" })}
         onAdd={() => ask({ do: "choose" })}
         onForget={() => ask({ do: "forget" })}
@@ -81,6 +97,7 @@ export function VisualsWindow() {
         }}
         say={say}
       />
+      {zoomed && <div className="zoomSaid" role="status">{zoomed}</div>}
       {dropping && <div className="dropping">Drop to add these visuals</div>}
       <div className="notices" role="status">
         {notice && <p>{notice}</p>}

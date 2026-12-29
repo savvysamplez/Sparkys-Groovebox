@@ -1,7 +1,7 @@
 // The equaliser: five bands at the side, or eighteen in the middle.
 
 import { useRef, type MouseEvent } from "react";
-import { Grow, useArea } from "./Area";
+import { Done, Grow, useArea } from "./Area";
 import type { Sound } from "./engine";
 import { Icon } from "./icons";
 import { LOUDEST, pull, type Reach } from "./shaping";
@@ -103,9 +103,7 @@ export function Bands({ off, sound, onSound, onPresets, reach, onReach, onClose 
         <button className="box" onClick={() => onSound(flat({ ...sound, many: true }))}>
           Flat
         </button>
-        <button className="box" onClick={onClose}>
-          Done
-        </button>
+        <Done onClick={onClose} />
         <Grow area="bands" />
       </div>
       <div className="reach">

@@ -16,7 +16,7 @@ type Props = {
   onPage: (page: Page) => void;
   onNewList: (name: string) => void;
   onRename: (list: number, name: string) => void;
-  onMenu: (e: MouseEvent, list: List, rename: () => void) => void;
+  onMenu: (e: MouseEvent, list: List | null, rename: () => void) => void;
   onAddFolder: () => void;
   onSound: (sound: Sound) => void;
   onPresets: (e: MouseEvent<HTMLElement>) => void;
@@ -35,7 +35,7 @@ export function Side({ songCount, lists, showing, listening, sound, onShow, onPa
           <Fold panel="left" name="library" />
         </div>
         <nav aria-label="Library">
-          <button aria-current={showing === null ? "page" : undefined} onClick={() => onShow(null)}>
+          <button aria-current={showing === null ? "page" : undefined} onClick={() => onShow(null)} onContextMenu={(e) => onMenu(e, null, () => {})}>
             <Icon name="music" />
             <span className="name">All songs</span>
             <small>{songCount.toLocaleString("en-GB")}</small>

@@ -1,0 +1,1086 @@
+{
+ "program": "Ableton Live",
+ "version": "12",
+ "actions": {
+  "play_stop": {
+   "keys": [
+    "Space"
+   ],
+   "note": "Starts from the playback marker or stops the running transport.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "play_pause": {
+   "keys": null,
+   "note": "no default",
+   "from": "https://www.ableton.com/en/live-manual/12/arrangement-view/",
+   "official": null
+  },
+  "play_from_start_or_last_position": {
+   "keys": [
+    "Space",
+    "Shift+Space"
+   ],
+   "note": "In Arrangement, Space starts at the insert marker or selection. Shift+Space resumes from the stop point.",
+   "from": "https://www.ableton.com/en/live-manual/12/arrangement-view/",
+   "official": true
+  },
+  "stop": {
+   "keys": [
+    "Space"
+   ],
+   "note": "Stops the transport while it is running.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "record": {
+   "keys": [
+    "F9",
+    "Ctrl+Shift+F9"
+   ],
+   "note": "F9 controls Arrangement recording. Ctrl+Shift+F9 controls Session recording.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "go_to_start": {
+   "keys": [
+    "Home",
+    "Double-Click"
+   ],
+   "note": "In Arrangement, returns the insert marker to the start. Double-click the Stop button for the mouse shortcut.",
+   "from": "https://www.ableton.com/en/live-manual/12/arrangement-view/",
+   "official": true
+  },
+  "go_to_end": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "loop_on_off": {
+   "keys": [
+    "Ctrl+L"
+   ],
+   "note": "Toggles the Arrangement loop when a clip or time range is selected.",
+   "from": "https://www.ableton.com/en/live-manual/12/arrangement-view/",
+   "official": true
+  },
+  "metronome_on_off": {
+   "keys": [
+    "O",
+    "Shift+O"
+   ],
+   "note": "Use the Shift variant while the Computer MIDI Keyboard is active.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "tap_tempo": {
+   "keys": null,
+   "note": "no default",
+   "from": "https://www.ableton.com/en/live-manual/12/audio-clips-tempo-and-warping/",
+   "official": null
+  },
+  "undo": {
+   "keys": [
+    "Ctrl+Z"
+   ],
+   "note": "",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "redo": {
+   "keys": [
+    "Ctrl+Y"
+   ],
+   "note": "",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "cut": {
+   "keys": [
+    "Ctrl+X"
+   ],
+   "note": "Cuts the selection in the focused view.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "copy": {
+   "keys": [
+    "Ctrl+C"
+   ],
+   "note": "Copies the selection in the focused view.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "paste": {
+   "keys": [
+    "Ctrl+V"
+   ],
+   "note": "Pastes into the focused view.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "duplicate": {
+   "keys": [
+    "Ctrl+D"
+   ],
+   "note": "Duplicates the selection in the focused view.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "delete": {
+   "keys": [
+    "Delete"
+   ],
+   "note": "Removes the selection in the focused view.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "select_all": {
+   "keys": [
+    "Ctrl+A"
+   ],
+   "note": "Selects within the focused view or editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "deselect": {
+   "keys": [
+    "Esc",
+    "Click"
+   ],
+   "note": "In the MIDI Note Editor, press Esc or click away from the selection.",
+   "from": "https://www.ableton.com/en/live-manual/12/editing-midi/",
+   "official": true
+  },
+  "rename": {
+   "keys": [
+    "Ctrl+R"
+   ],
+   "note": "Applies to the selected item where renaming is available.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "split_at_cursor": {
+   "keys": [
+    "Ctrl+E"
+   ],
+   "note": "In Arrangement, place the insert marker inside a clip to split there.",
+   "from": "https://www.ableton.com/en/live-manual/12/arrangement-view/",
+   "official": true
+  },
+  "join_or_consolidate": {
+   "keys": [
+    "Ctrl+J"
+   ],
+   "note": "Consolidates selected material in Arrangement or joins selected notes in the MIDI Note Editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "group": {
+   "keys": [
+    "Ctrl+G"
+   ],
+   "note": "Applies to selected tracks, devices, or MIDI notes in their respective views.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "ungroup": {
+   "keys": [
+    "Ctrl+Shift+G"
+   ],
+   "note": "Applies to selected track, device, or MIDI note groups in their respective views.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "mute_or_deactivate_clip": {
+   "keys": [
+    "0"
+   ],
+   "note": "Acts on selected clips in Session or selected material in Arrangement.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "reverse": {
+   "keys": [
+    "R",
+    "Shift+R"
+   ],
+   "note": "Reverses selected audio in Arrangement. Use the Shift variant while the Computer MIDI Keyboard is active.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "quantize": {
+   "keys": [
+    "Ctrl+U"
+   ],
+   "note": "Applies in the Clip View Sample Editor and MIDI Note Editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "nudge_left": {
+   "keys": [
+    "Left"
+   ],
+   "note": "Moves selected Arrangement material or selected MIDI notes left in time.",
+   "from": "https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/",
+   "official": true
+  },
+  "nudge_right": {
+   "keys": [
+    "Right"
+   ],
+   "note": "Moves selected Arrangement material or selected MIDI notes right in time.",
+   "from": "https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/",
+   "official": true
+  },
+  "nudge_fine_left": {
+   "keys": [
+    "Alt+Left"
+   ],
+   "note": "Moves selected notes earlier with grid snapping bypassed in the MIDI Note Editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/editing-midi/",
+   "official": true
+  },
+  "nudge_fine_right": {
+   "keys": [
+    "Alt+Right"
+   ],
+   "note": "Moves selected notes later with grid snapping bypassed in the MIDI Note Editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/editing-midi/",
+   "official": true
+  },
+  "transpose_up": {
+   "keys": [
+    "Up"
+   ],
+   "note": "Raises the pitch of selected notes in the MIDI Note Editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/",
+   "official": true
+  },
+  "transpose_down": {
+   "keys": [
+    "Down"
+   ],
+   "note": "Lowers the pitch of selected notes in the MIDI Note Editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/",
+   "official": true
+  },
+  "transpose_octave_up": {
+   "keys": [
+    "Shift+Up"
+   ],
+   "note": "Raises selected notes an octave in the MIDI Note Editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/",
+   "official": true
+  },
+  "transpose_octave_down": {
+   "keys": [
+    "Shift+Down"
+   ],
+   "note": "Lowers selected notes an octave in the MIDI Note Editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/",
+   "official": true
+  },
+  "loop_selection": {
+   "keys": [
+    "Ctrl+L"
+   ],
+   "note": "In Arrangement, sets the loop brace to the selected time range and enables looping.",
+   "from": "https://www.ableton.com/en/live-manual/12/arrangement-view/",
+   "official": true
+  },
+  "new_audio_track": {
+   "keys": [
+    "Ctrl+T"
+   ],
+   "note": "",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "new_instrument_or_midi_track": {
+   "keys": [
+    "Ctrl+Shift+T"
+   ],
+   "note": "Creates a MIDI track.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "delete_track": {
+   "keys": [
+    "Delete"
+   ],
+   "note": "Focus the track header first.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "mute_track": {
+   "keys": [
+    "0",
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5",
+    "F6",
+    "F7",
+    "F8"
+   ],
+   "note": "0 toggles the selected track with its header focused. F1 through F8 target tracks 1 through 8 respectively.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "solo_track": {
+   "keys": [
+    "S",
+    "Shift+S"
+   ],
+   "note": "Acts on selected tracks. Use the Shift variant while the Computer MIDI Keyboard is active.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "arm_track": {
+   "keys": [
+    "C",
+    "Shift+C"
+   ],
+   "note": "Acts on selected tracks. Use the Shift variant while the Computer MIDI Keyboard is active.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "next_track": {
+   "keys": [
+    "Down",
+    "Right",
+    "Ctrl+Tab"
+   ],
+   "note": "Down in Arrangement, Right from a Session track header, or Ctrl+Tab between mixer controls when Use Tab to Move Focus is enabled.",
+   "from": "https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/",
+   "official": true
+  },
+  "previous_track": {
+   "keys": [
+    "Up",
+    "Left",
+    "Ctrl+Shift+Tab"
+   ],
+   "note": "Up in Arrangement, Left from a Session track header, or Ctrl+Shift+Tab between mixer controls when Use Tab to Move Focus is enabled.",
+   "from": "https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/",
+   "official": true
+  },
+  "zoom_in_horizontal": {
+   "keys": [
+    "+"
+   ],
+   "note": "Zooms the time axis in Arrangement or the MIDI Note Editor. Ctrl+Wheel also adjusts horizontal zoom.",
+   "from": "https://www.ableton.com/en/live-manual/12/arrangement-view/",
+   "official": true
+  },
+  "zoom_out_horizontal": {
+   "keys": [
+    "-"
+   ],
+   "note": "Zooms the time axis in Arrangement or the MIDI Note Editor. Ctrl+Wheel also adjusts horizontal zoom.",
+   "from": "https://www.ableton.com/en/live-manual/12/arrangement-view/",
+   "official": true
+  },
+  "zoom_in_vertical": {
+   "keys": [
+    "Alt++"
+   ],
+   "note": "Enlarges selected tracks in Arrangement or pitch lanes in the MIDI Note Editor. Alt+Wheel also adjusts vertical zoom.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "zoom_out_vertical": {
+   "keys": [
+    "Alt+-"
+   ],
+   "note": "Shrinks selected tracks in Arrangement or pitch lanes in the MIDI Note Editor. Alt+Wheel also adjusts vertical zoom.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "zoom_to_fit_all": {
+   "keys": [
+    "W",
+    "H"
+   ],
+   "note": "In Arrangement and the Clip View Sample and MIDI Note Editors, W fits the width and H fits the height.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "zoom_to_selection": {
+   "keys": [
+    "Z",
+    "Shift+Z"
+   ],
+   "note": "Applies in Arrangement and the Clip View Sample and MIDI Note Editors. Use the Shift variant while the Computer MIDI Keyboard is active.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "snap_on_off": {
+   "keys": [
+    "Ctrl+4"
+   ],
+   "note": "Toggles the editing grid snap in Arrangement or the MIDI Note Editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/arrangement-view/",
+   "official": true
+  },
+  "grid_narrower": {
+   "keys": [
+    "Ctrl+1"
+   ],
+   "note": "Adjusts the editing grid in Arrangement or the MIDI Note Editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/arrangement-view/",
+   "official": true
+  },
+  "grid_wider": {
+   "keys": [
+    "Ctrl+2"
+   ],
+   "note": "Adjusts the editing grid in Arrangement or the MIDI Note Editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/arrangement-view/",
+   "official": true
+  },
+  "full_screen": {
+   "keys": [
+    "F11"
+   ],
+   "note": "",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "show_browser": {
+   "keys": [
+    "Ctrl+Alt+B",
+    "Ctrl+Alt+5"
+   ],
+   "note": "",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "show_mixer": {
+   "keys": [
+    "Ctrl+Alt+M"
+   ],
+   "note": "",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "show_device_or_effects": {
+   "keys": [
+    "Ctrl+Alt+4",
+    "Ctrl+Alt+L"
+   ],
+   "note": "Ctrl+Alt+4 toggles Device View. Ctrl+Alt+L toggles the shared Clip and Device area.",
+   "from": "https://www.ableton.com/en/release-notes/live-12/",
+   "official": true
+  },
+  "switch_main_view": {
+   "keys": [
+    "Tab"
+   ],
+   "note": "Switches between Session and Arrangement when Use Tab to Move Focus is off.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "whole_interface_zoom_in": {
+   "keys": [
+    "Ctrl++"
+   ],
+   "note": "Increases the Live window's UI zoom.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "whole_interface_zoom_out": {
+   "keys": [
+    "Ctrl+-"
+   ],
+   "note": "Decreases the Live window's UI zoom.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "close_window": {
+   "keys": [
+    "Esc"
+   ],
+   "note": "Closes the active window or dialog where Live handles Esc as a close command.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "new_project": {
+   "keys": [
+    "Ctrl+N"
+   ],
+   "note": "Creates a Live Set.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "open_project": {
+   "keys": [
+    "Ctrl+O"
+   ],
+   "note": "Opens a Live Set.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "save": {
+   "keys": [
+    "Ctrl+S"
+   ],
+   "note": "Saves the current Live Set.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "save_as": {
+   "keys": [
+    "Ctrl+Shift+S"
+   ],
+   "note": "Saves the Live Set under a different name or location.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "export_or_render": {
+   "keys": [
+    "Ctrl+Shift+R"
+   ],
+   "note": "Opens the audio and video export dialog.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "preferences": {
+   "keys": [
+    "Ctrl+,"
+   ],
+   "note": "Opens Live Settings.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "find_or_search": {
+   "keys": [
+    "Ctrl+F"
+   ],
+   "note": "Focuses the Browser search field.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "show_all_commands": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "computer_keyboard_as_piano_on_off": {
+   "keys": [
+    "M"
+   ],
+   "note": "Toggles the Computer MIDI Keyboard.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "computer_keyboard_octave_down": {
+   "keys": [
+    "Z"
+   ],
+   "note": "Lowers the octave when the Computer MIDI Keyboard is active.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "computer_keyboard_octave_up": {
+   "keys": [
+    "X"
+   ],
+   "note": "Raises the octave when the Computer MIDI Keyboard is active.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "wheel_plain": {
+   "keys": [
+    "Wheel"
+   ],
+   "note": "Scroll over the note ruler in the MIDI Note Editor to change the visible pitch range.",
+   "from": "https://www.ableton.com/en/live-manual/12/editing-midi/",
+   "official": true
+  },
+  "wheel_ctrl": {
+   "keys": [
+    "Ctrl+Wheel"
+   ],
+   "note": "Zooms the timeline in Arrangement or the MIDI Note Editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/arrangement-view/",
+   "official": true
+  },
+  "wheel_shift": {
+   "keys": [
+    "Shift+Wheel"
+   ],
+   "note": "Scrolls horizontally in timeline views.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "wheel_alt": {
+   "keys": [
+    "Alt+Wheel"
+   ],
+   "note": "Changes track height over an Arrangement main lane or pitch zoom inside the MIDI Note Editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/arrangement-view/",
+   "official": true
+  },
+  "wheel_ctrl_shift": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "wheel_ctrl_alt": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "drag_fine_adjust": {
+   "keys": [
+    "Shift+Drag"
+   ],
+   "note": "Makes smaller changes to parameter values or envelope points.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "drag_copy": {
+   "keys": [
+    "Ctrl+Drag"
+   ],
+   "note": "Copies Session clips or notes in the MIDI Note Editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  "drag_ignore_snap": {
+   "keys": [
+    "Alt+Drag"
+   ],
+   "note": "Temporarily bypasses snapping while dragging in Arrangement or the MIDI Note Editor.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  }
+ },
+ "more": [
+  {
+   "does": "Bounce selected material to a new audio track",
+   "keys": [
+    "Ctrl+B"
+   ],
+   "where": "Session or Arrangement",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Paste copied material as bounced audio",
+   "keys": [
+    "Ctrl+Alt+V"
+   ],
+   "where": "Session or Arrangement",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Open the undo history",
+   "keys": [
+    "Ctrl+Alt+Z"
+   ],
+   "where": "Live window",
+   "from": "https://www.ableton.com/en/release-notes/live-12/",
+   "official": true
+  },
+  {
+   "does": "Freeze or thaw selected tracks",
+   "keys": [
+    "Ctrl+Alt+Shift+F"
+   ],
+   "where": "track selection",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Make a fade or crossfade from the selection",
+   "keys": [
+    "Ctrl+Alt+F"
+   ],
+   "where": "Arrangement audio clips",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Remove fades from selected clips",
+   "keys": [
+    "Ctrl+Alt+Backspace"
+   ],
+   "where": "Arrangement audio clips",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Split an Arrangement clip from Clip View",
+   "keys": [
+    "Ctrl+Shift+E"
+   ],
+   "where": "Sample Editor or MIDI Note Editor for an Arrangement clip",
+   "from": "https://www.ableton.com/en/release-notes/live-12/",
+   "official": true
+  },
+  {
+   "does": "Create an empty MIDI clip",
+   "keys": [
+    "Ctrl+Shift+M",
+    "Double-Click"
+   ],
+   "where": "Empty Session slot or Arrangement track lane on a MIDI track. In Arrangement, select a time range for the keyboard shortcut.",
+   "from": "https://www.ableton.com/en/live-manual/12/editing-midi/",
+   "official": true
+  },
+  {
+   "does": "Make a scene from the currently playing clips",
+   "keys": [
+    "Ctrl+Shift+I"
+   ],
+   "where": "Session",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Return track playback to the Arrangement",
+   "keys": [
+    "F10"
+   ],
+   "where": "transport",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Stop playback when it reaches the selection end",
+   "keys": [
+    "Ctrl+Space"
+   ],
+   "where": "Arrangement time selection",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Move the edit cursor to the playback position",
+   "keys": [
+    "Ctrl+Shift+Space"
+   ],
+   "where": "Arrangement",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Arm Arrangement recording",
+   "keys": [
+    "Shift+F9"
+   ],
+   "where": "Arrangement transport",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Toggle visibility of the take lanes",
+   "keys": [
+    "Ctrl+Alt+U"
+   ],
+   "where": "Arrangement track",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Add a take lane",
+   "keys": [
+    "Alt+Shift+T"
+   ],
+   "where": "Arrangement track",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Copy a take selection to the main lane",
+   "keys": [
+    "Enter"
+   ],
+   "where": "Arrangement take lane selection",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Audition the selected take",
+   "keys": [
+    "T",
+    "Shift+T"
+   ],
+   "where": "Arrangement take lane. Use Shift+T with the Computer MIDI Keyboard active.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Replace the main clip with the next or previous take",
+   "keys": [
+    "Ctrl+Down",
+    "Ctrl+Up"
+   ],
+   "where": "Arrangement comping",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Cut time across the tracks",
+   "keys": [
+    "Ctrl+Shift+X"
+   ],
+   "where": "Arrangement",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Copy time across the tracks",
+   "keys": [
+    "Ctrl+Shift+C"
+   ],
+   "where": "Arrangement",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Insert the copied time across the tracks",
+   "keys": [
+    "Ctrl+Shift+V"
+   ],
+   "where": "Arrangement",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Repeat the selected time across the tracks",
+   "keys": [
+    "Ctrl+Shift+D"
+   ],
+   "where": "Arrangement",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Remove the selected time across the tracks",
+   "keys": [
+    "Ctrl+Shift+Delete"
+   ],
+   "where": "Arrangement",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Insert a gap across the tracks",
+   "keys": [
+    "Ctrl+I"
+   ],
+   "where": "Arrangement",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Select the material inside the loop brace",
+   "keys": [
+    "Ctrl+Shift+L"
+   ],
+   "where": "Arrangement loop brace",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Pan the timeline by dragging",
+   "keys": [
+    "Ctrl+Alt+Drag"
+   ],
+   "where": "Arrangement",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Return to the previous selection zoom",
+   "keys": [
+    "X",
+    "Shift+X"
+   ],
+   "where": "Arrangement. Use Shift+X with the Computer MIDI Keyboard active.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Switch between Clip and Device View",
+   "keys": [
+    "Shift+Tab",
+    "F12"
+   ],
+   "where": "detail area when one panel is shown",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Expand or restore Clip View",
+   "keys": [
+    "Ctrl+Alt+E"
+   ],
+   "where": "MIDI Clip View",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Toggle Automation Mode",
+   "keys": [
+    "A",
+    "Shift+A"
+   ],
+   "where": "Arrangement. Use Shift+A with the Computer MIDI Keyboard active.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Expose fade handles temporarily",
+   "keys": [
+    "F",
+    "Shift+F"
+   ],
+   "where": "Arrangement audio clips. Use Shift+F with the Computer MIDI Keyboard active.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Toggle Draw Mode",
+   "keys": [
+    "B",
+    "Shift+B"
+   ],
+   "where": "Arrangement or Clip View. Use Shift+B with the Computer MIDI Keyboard active.",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Open the quantize controls",
+   "keys": [
+    "Ctrl+Shift+U"
+   ],
+   "where": "Clip View Sample Editor or MIDI Note Editor",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Invert which notes are selected",
+   "keys": [
+    "Ctrl+Shift+A"
+   ],
+   "where": "MIDI Note Editor",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Fit selected note lengths to the time range",
+   "keys": [
+    "Ctrl+Alt+J"
+   ],
+   "where": "MIDI Note Editor",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Change selected note velocity",
+   "keys": [
+    "Ctrl+Up",
+    "Ctrl+Down"
+   ],
+   "where": "MIDI Note Editor",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Change selected note probability",
+   "keys": [
+    "Ctrl+Alt+Up",
+    "Ctrl+Alt+Down"
+   ],
+   "where": "MIDI Note Editor",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Resize notes with grid snapping bypassed",
+   "keys": [
+    "Alt+Shift+Left",
+    "Alt+Shift+Right"
+   ],
+   "where": "MIDI Note Editor",
+   "from": "https://www.ableton.com/en/live-manual/12/editing-midi/",
+   "official": true
+  },
+  {
+   "does": "Add a Warp Marker",
+   "keys": [
+    "Ctrl+I"
+   ],
+   "where": "Clip View Sample Editor",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Find files similar to the selected one",
+   "keys": [
+    "Ctrl+Shift+F"
+   ],
+   "where": "Browser",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Move back or forward through Browser history",
+   "keys": [
+    "Ctrl+[",
+    "Ctrl+]"
+   ],
+   "where": "Browser",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Hide or restore open plug-in windows",
+   "keys": [
+    "Ctrl+Alt+P"
+   ],
+   "where": "Live window",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Open the context menu for the focused item",
+   "keys": [
+    "Menu",
+    "Shift+F10"
+   ],
+   "where": "focused control with a context menu",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Focus the active clip editor",
+   "keys": [
+    "Alt+3"
+   ],
+   "where": "Live window",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  },
+  {
+   "does": "Toggle the audio engine",
+   "keys": [
+    "Ctrl+Alt+Shift+E"
+   ],
+   "where": "Live window",
+   "from": "https://www.ableton.com/en/live-manual/12/live-keyboard-shortcuts/",
+   "official": true
+  }
+ ]
+}

@@ -142,6 +142,11 @@ banks with keys 1 to 8, each pad's settings, Match tempo and One at a time with 
 layouts with knobs, sliders and colours. What to look for: anything squashed, overlapping or cut off (most of
 all in a small window), cuts that land late, clicks, and pads that won't stop.
 
+Added since: samples, pads and what's being cut can be dragged to the studio in the same window or another.
+Files are never converted for it. A clip has a `cut` (`Cut` in `engine.ts`): which part of the file, and its reverse, speed,
+fade and volume. A pad's pitch, fades and back-and-forth repeat don't go along, and the user is told. Only a grab
+that hasn't been saved, or a change that can't be made from the file, asks to be saved first, which makes a WAV.
+
 Next, in this order, and each needs a yes first:
 
 1. Fix what the owner finds.

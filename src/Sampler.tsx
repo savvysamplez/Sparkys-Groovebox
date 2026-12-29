@@ -1,15 +1,19 @@
 // The sampler: cutting up what was just playing, and playing the pieces on pads.
 
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Grow, useArea } from "./Area";
-import { addCut, cutsOnPads, evenCuts, fillPads, freePads, padOf, numberPads, piecesOf, plainPad, unfillPads } from "./chops";
+import { Catching, Done, Grow, useArea } from "./Area";
+import { addCut, cutOfWork, cutsOnPads, evenCuts, fillPads, freePads, padOf, numberPads, piecesOf, plainPad, unfillPads } from "./chops";
 import { Choice, ControlsContext, GrabLength } from "./Controls";
 import { randomName } from "./create";
+import { overStudio, useCarried, type Carried, type Point, type Spot } from "./Drag";
 import { engine, plural, type Pad, type Pads, type Sample, type Samples } from "./engine";
 import { Icon } from "./icons";
 import { COLOURS, controlsOf, withControls, type Colours, type Look } from "./look";
-import { AllPads, Banks, ChosenPad, nameOf, Panel } from "./Pads";
+import { AllPads, Banks, carriedPad, ChosenPad, nameOf, Panel } from "./Pads";
 import { SaveBox, type MenuAt, type Question } from "./Popups";
+import { colourNow, keepColour, paint } from "./coloured";
 import { byCategory, Shelf } from "./Shelf";
 import type { Grid } from "./snippet";
 import { Wave } from "./Wave";
@@ -32,6 +36,8 @@ type Props = {
   onGrab: (seconds: number) => void;
   onMenu: (menu: MenuAt) => void;
   onAsk: (question: Question) => void;
+  /** Puts a sample in the studio, at the end of a track if it isn't said where. */
+  onStudio: (what: Carried, spot?: Spot | null) => void;
   onClose: () => void;
   say: (text: string) => void;
 };
@@ -47,12 +53,14 @@ function useShort() {
   return short;
 }
 
-export function Sampler({ working, tune, look, onLook, letters, onLetters, grid, onGrid, grab, onGrab, onMenu, onAsk, onClose, say }: Props) {
+export function Sampler({ working, tune, look, onLook, letters, onLetters, grid, onGrid, grab, onGrab, onMenu, onAsk, onStudio, onClose, say }: Props) {
   const { work, open, close, change, cut, saved, forget, queue, bank, setBank, chosen, setChosen } = working;
   const [samples, setSamples] = useState<Samples | null>(null);
   const [places, setPlaces] = useState<number[]>([]);
-  /** Saving, and whether that's so the pads can be filled. */
-  const [saving, setSaving] = useState<"save" | "fill" | null>(null);
+  /** Saving, and whether that's so the pads can be filled, or so it can go to the studio. */
+  const [saving, setSaving] = useState<"save" | "fill" | "studio" | null>(null);
+  /** Where in the studio it goes once it's saved. */
+  const spot = useRef<Spot | null>(null);
   const [filling, setFilling] = useState(false);
   /** The pad that a sample is being held over. */
   const [over, setOver] = useState<number | null>(null);
@@ -87,6 +95,8 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
 
   useEffect(() => {
     inTurn(engine.samples).then(take).catch(fail);
+    // One may be saved or deleted in another window.
+    const stop = listen("samples", () => void inTurn(engine.samples).then(take).catch(fail));
     void engine.samplerReady(true);
     let last = "";
     const timer = setInterval(() => {
@@ -99,6 +109,7 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
       );
     }, 50);
     return () => {
+      void stop.then((off) => off());
       clearInterval(timer);
       void engine.samplerReady(false);
       void engine.stopSample();
@@ -108,6 +119,11 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
   const pads = samples?.pads;
   const made = samples?.made ?? [];
   const put = (slot: number, sample: Sample) => (setChosen(slot), setPad(slot, () => plainPad(sample.path)));
+  const dropAt = (sample: Sample, at: Point) => {
+    const slot = padAt(at);
+    if (slot !== null) put(slot, sample);
+  };
+  const carried = useCarried({ takes: (what) => !!what.sample && !what.pad && !what.cut, onCarry: (what, at) => setOver(what && padAt(at)), onDrop: (what, at) => dropAt(what.sample!, at) });
   const openIt = (sample: Sample) => {
     const on = pads?.pads ?? [];
     open(sample, on.some((p) => p?.path === sample.path && !p.part && p.repeat !== "off"), cutsOnPads(on, sample.path));
@@ -136,6 +152,7 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
       x, y,
       items: [
         ...(sample ? [{ name: pad.piece ? "Edit the sample it’s from" : "Edit", act: () => openIt(sample) }] : []),
+        { name: "Put it in the studio", act: () => onStudio(carriedPad(pad, made)) },
         { name: "Keep it when the pads are filled", on: pad.keep, act: () => setPad(slot, (p) => p && { ...p, keep: !p.keep }) },
         { name: "Put its settings back", act: () => setPad(slot, (p) => p && { ...plainPad(p.path), part: p.part, piece: p.piece, keep: p.keep }) },
         { name: "Put another here…", act: () => onMenu({ x, y, items: byCategory(made, (s) => put(slot, s)) }) },
@@ -154,6 +171,20 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
     here.current = true;
     return () => void (here.current = false);
   }, []);
+  useEffect(() => {
+    const stop = listen<Spot | null>("save-first", ({ payload }) => {
+      if (!latest.current) return;
+      spot.current = payload;
+      setSaving("studio");
+      void getCurrentWindow().setFocus().catch(() => {}); // it may have been let go of in another window
+    });
+    return () => void stop.then((off) => off());
+  }, []);
+  /** What's open, ready to go to the studio. It plays from the file it came from if it can. */
+  const carriedWork = ({ file, baked, edit, gain }: Work): Carried => {
+    const cut = file ? cutOfWork(baked, edit, gain) : null;
+    return file && cut !== null ? { name: file.name, sample: file, cut } : { name: file?.name ?? "New sample", unsaved: true };
+  };
   const cutAt = (at: number) => {
     const cuts = addCut(work!.edit, work!.cuts, at);
     if (typeof cuts === "string") return say(cuts);
@@ -215,6 +246,7 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
       take(all);
       return { path, all };
     });
+    if (replace && file) keepColour(file.path, path);
     // Only a WAV is ever replaced.
     saved(was, all.made.find((m) => m.path === path) ?? { path, name, category }, replace && /\.wav$/i.test(file?.path ?? ""));
     if (saving === "fill") {
@@ -222,6 +254,7 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
       return fill(was, path, all.pads.pads.findIndex((p, i) => empty[i] && p?.path === path && !p.part)).catch(fail); // it's saved by now, whatever happens
     }
     changePads((all) => ({ ...all, pads: numberPads(all.pads, path, piecesOf(edit, was.cuts)) }));
+    if (saving === "studio") return onStudio({ name, sample: { path, name, category } }, spot.current);
     const slot = all.pads.pads.findIndex((p) => p?.path === path);
     say(slot < 0 ? `Saved ${name}. All the pads are taken, so drag it on to the one you want.` : `Saved ${name}. It’s on pad ${slot + 1}.`);
   };
@@ -245,6 +278,7 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
           <label className="grabs">
             Grab takes the last <GrabLength value={grab} onChange={onGrab} />
           </label>
+          <Catching always />
           <Choice name="Knobs or sliders" value={controlsOf(look)} all={[["knobs", "Knobs"], ["sliders", "Sliders"]]} onChange={(to) => onLook(withControls(look, to))} />
           <label>
             <span>Colours</span>
@@ -256,9 +290,7 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
               ))}
             </select>
           </label>
-          <button className="box" title="Go back to your songs" onClick={onClose}>
-            Done
-          </button>
+          <Done title="Go back to your songs" onClick={onClose} />
           <Grow area="sampler" />
         </div>
         <div className="scroll">
@@ -279,6 +311,8 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
                 filling={filling || !pads}
                 onCut={cutAt}
                 onUndo={undoCut}
+                carried={carriedWork(work)}
+                onStudio={() => onStudio(carriedWork(work))}
                 onSave={() => filling || setSaving("save")}
                 onDelete={() => (work.file ? erase(work.file) : onAsk({ title: "Throw this away?", text: "It hasn’t been saved, so it can’t be brought back.", yes: "Throw it away", act: close }))}
                 fail={fail}
@@ -288,7 +322,7 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
                 <Icon name="cut" />
                 <p>
                   <b>Heard something good?</b>
-                  Press Grab at the top, and the last part of what was playing comes here to be cut up. Your songs are caught by themselves. For your web browser or another app, first switch on “Other apps” at the top, or “Listen to Windows” on the Online page. Grab only has what played after that.
+                  Press Grab now, just above, and the last part of what was playing comes here to be cut up. Your songs are caught by themselves. For your web browser or another app, first switch on “Other apps” beside it, or “Listen to Windows” on the Online page. Grab only has what played after that.
                 </p>
               </div>
             )}
@@ -328,20 +362,17 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
                     <Shelf
                       made={showing === null ? made : made.filter((m) => m.category === showing)}
                       chosen={work?.file?.path}
-                      hint="Click to change it, or drag it on to a pad"
+                      hint="Click to change it, or drag it on to a pad or to the studio"
                       onPick={openIt}
-                      onCarry={(sample, at) => setOver(sample && padAt(at))}
-                      onDrop={(sample, at) => {
-                        const slot = padAt(at);
-                        if (slot !== null) put(slot, sample);
-                      }}
                       onMenu={(e, sample) =>
                         onMenu({
                           x: e.clientX, y: e.clientY,
                           items: [
                             { name: "Edit", act: () => openIt(sample) },
+                            { name: "Put it in the studio", act: () => onStudio({ name: sample.name, sample }) },
                             { name: "Put on pad", heading: true },
                             ...(pads?.pads.map((p, i) => ({ name: `${i + 1}${p ? "" : " (empty)"}`, act: () => put(i, sample) })) ?? []),
+                            { name: "Colour", tones: { on: colourNow(sample.path), pick: (tone) => paint(sample.path, tone) } },
                             "line",
                             { name: "Delete…", danger: true, act: () => erase(sample) },
                           ],
@@ -354,9 +385,10 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
             </Panel>
           </div>
         </div>
+        {carried}
         {saving && work && (
           <SaveBox
-            title={saving === "fill" ? "Save it first, for the pads to play" : "Save this sample"}
+            title={{ fill: "Save it first, for the pads to play", studio: "Save it first, for the studio to play", save: "Save this sample" }[saving]}
             file={work.file}
             categories={made.map((m) => m.category).filter(Boolean)}
             suggested={["Drums", "Loops", "Voices", "Sounds"]}
@@ -371,7 +403,8 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
   );
 }
 
-const padAt = ({ x, y }: { x: number; y: number }) => {
+const padAt = ({ x, y }: Point) => {
+  if (overStudio({ x, y })) return null; // that's on top
   const pad = document.elementsFromPoint(x, y).find((el): el is HTMLElement => el instanceof HTMLElement && el.dataset.pad !== undefined);
   return pad ? Number(pad.dataset.pad) : null;
 };

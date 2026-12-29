@@ -223,6 +223,11 @@ option{background:var(--button)}
 .menu button:has(i){display:flex;justify-content:flex-start;gap:11px;padding:0 34px 0 11px}
 .menu button:has(i)[aria-checked=true]::before{left:auto;right:12px}
 .menu button:disabled{opacity:.4;pointer-events:none}
+.menu .tones{display:grid;grid-template-columns:repeat(8,20px);gap:6px;padding:6px 12px}
+.menu .tones button{display:block;width:20px;min-width:0;height:20px;min-height:0;padding:0;border-radius:calc(4px*var(--round))}
+.menu .tones button:is(:hover,:focus-visible){box-shadow:0 0 0 2px var(--button),0 0 0 3px var(--quiet)}
+.menu .tones [aria-checked=true]{box-shadow:0 0 0 2px var(--button),0 0 0 4px var(--top)}
+.menu .tones [aria-checked=true]::before{content:none}
 .menu hr{border:0;border-top:1px solid var(--edge);margin:5px 0}
 .danger{color:var(--danger)}
 dialog{margin:auto;padding:0;width:460px;max-width:calc(100vw - 40px);color:var(--ink);background:var(--raised);border:1px solid var(--rim);border-radius:calc(9px*var(--round));box-shadow:0 16px 48px #000a}
@@ -245,7 +250,7 @@ dialog::backdrop{background:#0008}
 .ready{position:absolute;inset:0;display:grid;place-items:center;color:var(--quiet);font-size:16px;pointer-events:none}
 .visuals,.credit{color:#eef0f4}
 .visuals{position:fixed;inset:0;z-index:15;background:black;outline:none}
-.visuals canvas{width:100%;height:100%}
+.visuals canvas{width:100%;height:100%}.visuals .fading{position:absolute;inset:0;pointer-events:none}
 .visuals[data-awake=false]{cursor:none}
 .visuals .credit{pointer-events:none}
 .visuals footer{position:absolute;inset:auto 0 0;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:48px 24px 18px;background:linear-gradient(transparent,#000c);transition:opacity .4s}
@@ -405,6 +410,7 @@ dialog::backdrop{background:#0008}
 /* Dragging songs on to the player */
 .carrying{position:fixed;inset:0;z-index:30;cursor:grabbing}
 .zone{position:fixed;z-index:31;display:grid;place-items:center;font-size:19px;font-weight:600;pointer-events:none;background:color-mix(in srgb,var(--ground) 85%,transparent);border:2px dashed;border-radius:calc(10px*var(--round));color:var(--ink)}
+.zone.to-studio{align-content:center;border-color:var(--second)}.zone.to-studio.over{background:color-mix(in srgb,var(--buttonOver) 94%,transparent)}.zone small{font-size:14px;font-weight:400}
 .zone.to-now{border-color:var(--blue)}.zone.to-next{border-color:var(--orange)}
 .zone.to-now.over{background:color-mix(in srgb,var(--chosen) 94%,transparent)}.zone.to-next.over{background:color-mix(in srgb,var(--nextOver) 94%,transparent)}.zone.to-queue.over{background:color-mix(in srgb,var(--buttonOver) 94%,transparent)}
 .carried{position:fixed;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:7px 12px;font-weight:600;background:var(--buttonOn);border:1px solid var(--mark);border-radius:calc(6px*var(--round));box-shadow:0 6px 18px #000a;z-index:32;pointer-events:none}
@@ -445,6 +451,8 @@ dialog::backdrop{background:#0008}
 .settings .scroll section:first-child h3{margin-top:4px}
 .settings .row{max-width:560px;min-height:52px;gap:20px}
 .settings .box{flex:none}
+.settings .row>.which{flex:none;margin:0}.settings .row>.which button{height:28px}
+.letGo{flex:none;width:250px}.letGo .slide{max-width:none}.letGo .slide>span{display:none}
 
 /* Edges that can be dragged. Each height is only for its own area, not the ones inside it. */
 @property --height{syntax:"*";inherits:false}
@@ -485,6 +493,8 @@ kbd.space{font:600 10px/14px "Segoe UI",sans-serif;padding:0 5px;border:1px soli
 /* One area with the window to itself */
 .player.filled{grid-template-rows:60px minmax(0,1fr)}
 .filled [data-area]:not(.alone,.transport),.filled :is(.left,.middle):not(:has(.alone)),.filled :is(main,.middle)>.divider,.filled .folded{display:none}
+/* A window that has just the one area */
+.player.ownWindow{grid-template-rows:minmax(0,1fr)}
 .filled main.whole{grid-template-columns:minmax(0,1fr)!important}
 .filled main>*{grid-column:1}
 .filled :is(.left,.middle.middle.middle){grid-template-rows:minmax(0,1fr)}
@@ -577,7 +587,7 @@ kbd.space{font:600 10px/14px "Segoe UI",sans-serif;padding:0 5px;border:1px soli
 .pad.playing{background:var(--mine);color:var(--onPad);border-color:var(--mine)}
 .pad.picked{border:1px solid var(--top);box-shadow:0 0 0 1px var(--top)}
 .pad.over{background:var(--buttonOver);border:1px solid var(--top)}
-.picture{flex:1;min-height:0;width:100%;height:30px;fill:none;stroke:var(--mine,var(--blue));stroke-width:.65}
+.picture{flex:1 1 1px;min-height:0;width:100%;height:30px;fill:none;stroke:var(--mine,var(--blue));stroke-width:.65}
 .pad.playing .picture{stroke:var(--onPad)}
 
 /* A button that's only an icon, and the description that pops up for it */
@@ -618,6 +628,7 @@ kbd.space{font:600 10px/14px "Segoe UI",sans-serif;padding:0 5px;border:1px soli
 .cutTools .tools{margin:0;gap:6px}.cutTools .dials{gap:6px 14px}
 .cutTools .dials{flex:1 1 420px}
 .cutTools .ends{margin-left:auto}
+.cutTools .grab{cursor:grab;touch-action:none}
 .box.fill{background:var(--blue);color:var(--onMain);border-color:var(--blue)}.box.fill:hover{background:var(--mainOver)}
 
 .banks{grid-area:pads;display:grid;gap:8px 14px;min-width:0}
@@ -636,7 +647,7 @@ kbd.space{font:600 10px/14px "Segoe UI",sans-serif;padding:0 5px;border:1px soli
 .padDials{display:flex;flex-wrap:wrap;gap:4px 16px}
 .padSwitches{display:flex;gap:6px}
 .padRepeat .slide{justify-content:space-between}
-.padRepeat{display:grid;gap:4px;justify-items:start}.padRepeat .which{margin:0}.padRepeat .slide{width:100%}
+.padRepeat{display:grid;gap:4px;justify-items:start}.padRepeat .which{margin:0;max-width:100%}.padRepeat .which button{flex:1 1 auto}.padRepeat .slide{width:100%}
 .padDials:has(.slide){flex:1 1 230px;max-width:420px;display:grid;gap:0}
 .padDials .slide{max-width:none}
 .padMore{display:flex;align-items:center;gap:10px;margin-left:auto}
@@ -685,14 +696,43 @@ kbd.space{font:600 10px/14px "Segoe UI",sans-serif;padding:0 5px;border:1px soli
 :is(.padsFirst,.threeColumns) .padDials:has(.slide){flex:none;max-width:none}
 :is(.padsFirst,.threeColumns) .padDials:has(.dial){justify-content:space-between}
 :is(.padsFirst,.threeColumns) .padRepeat{justify-items:stretch}
-:is(.padsFirst,.threeColumns) .padRepeat .which button{padding:0 4px}
+:is(.padsFirst,.threeColumns) .padRepeat .which button{padding:0 3px}
 :is(.padsFirst,.threeColumns) .padRepeat .dial{justify-self:start}
 :is(.padsFirst,.threeColumns) .padMore{margin:0;flex-wrap:wrap}
 }
 .shelf{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:10px}
 .shelf small{flex:0 0 100%}
 .shelf .box{height:32px;max-width:220px;touch-action:none}
+.shelf .tone{flex:none;width:9px;height:9px;margin-right:0;background:var(--mine);border-radius:calc(2px*var(--round))}
 @media(max-height:775px){.waveRow>.zoomButtons{height:77px}.cutter .zoomButtons{height:min(var(--tall),130px)}.waveBox.zoomed .wave{height:67px}.kit{--padTall:62px}}
+
+.catching{display:flex;gap:8px}
+/* No window has a bar along the top from Windows, so its buttons go at the end of its own top row. */
+.windowBar{position:fixed;top:0;right:0;z-index:16;display:flex}
+.windowBar button{width:42px;height:44px;min-height:0;padding:0;border-radius:0;font:10px/1 "Segoe Fluent Icons","Segoe MDL2 Assets";color:var(--ink)}
+.windowBar button:hover{background:var(--button)}
+.windowBar .closes:hover{background:#c42b1c;color:#fff}
+.ownWindow>.heading,.ownWindow .heading:first-child,.creator>header{padding-right:136px}
+.mathsWindow{height:100vh;display:grid;grid-template-rows:44px minmax(0,1fr);background:var(--panel)}.mathsWindow>.heading{height:44px;padding-left:16px}.mathsWindow .maths{height:auto;min-height:0;border-top:1px solid var(--line)}
+.visuals .windowBar{transition:opacity .4s;text-shadow:0 0 4px #000}.visuals[data-awake=false] .windowBar{opacity:0}
+/* In a tall window the library has the room to spare, as the equaliser is easier to use when it's short. */
+@media(min-height:900px){.left,.player:has(.booth) .left{grid-template-rows:minmax(0,1fr) min(48%,460px)}}
+
+/* The sampler in a window of its own: the pads take all the height that nothing else needs. */
+.ownWindow .kit{min-height:100%;grid-template-rows:auto 1fr auto auto auto}
+.ownWindow .banks{align-content:stretch;grid-auto-rows:1fr}
+.ownWindow .bank{grid-template-rows:auto 1fr}
+.ownWindow .pads{grid-auto-rows:1fr}
+.ownWindow .pad{height:auto;min-height:var(--padTall,72px)}
+/* A tall window has room to spare, which the wave shares with the pads. */
+.ownWindow .cutter{--spare:calc(100vh + 60px - var(--rest,750px));--tall:clamp(70px,var(--height,max(110px,min(var(--spare),120px + var(--spare)*.4))),75vh)}
+.ownWindow .padsFirst .cutter{--tall:clamp(70px,var(--height,max(110px,var(--spare))),75vh)}
+@container sampler (min-width:900px){
+.ownWindow .soundFirst{grid-template-rows:auto 1fr auto auto}.ownWindow .soundFirst .bank{grid-template-rows:1fr}
+.ownWindow .hardware{grid-template-rows:minmax(230px,auto) auto 1fr auto}
+.ownWindow .padsFirst{grid-template-rows:auto minmax(0,1fr) auto}
+.ownWindow .threeColumns{grid-template-rows:auto auto 1fr}
+}
 @media(max-width:1150px){
 .top{padding:0 14px;gap:10px}
 .brand{font-size:17.5px;gap:7px}.brand svg{width:26px;height:25px}
@@ -731,37 +771,60 @@ kbd.space{font:600 10px/14px "Segoe UI",sans-serif;padding:0 5px;border:1px soli
 .tempo{display:flex;align-items:center;gap:6px;white-space:nowrap}
 .tempo .naming{width:46px;height:32px;padding:0;text-align:center;font-weight:600}
 .tempo .box{width:32px;padding:0}
-.timeline{display:grid;grid-template-columns:128px minmax(0,1fr) 26px;gap:0 10px}
-.trackHeads>div{display:flex;align-items:center;gap:2px;border-top:1px solid var(--faint)}
-.trackHeads b{width:14px;color:var(--quiet);font-weight:600}
-.trackHeads input{flex:1;width:50px;min-width:0}
+.timeline{display:grid;grid-template-columns:190px minmax(0,1fr) 26px;gap:0 10px}
+.trackHeads>div{display:grid;grid-template-columns:minmax(0,1fr) 30px;grid-template-rows:32px 24px;align-content:center;align-items:center;gap:2px 4px;margin:2px 0;padding:0 6px 0 9px;background:var(--panel);border-left:4px solid var(--mine,var(--line));border-radius:calc(4px*var(--round))}
+.trackHeads .trackName{min-width:0;height:28px;padding:0 6px;margin-left:-7px;background:none;border:1px solid transparent;border-radius:calc(4px*var(--round));font-weight:600;text-overflow:ellipsis;user-select:text}
+.trackHeads .trackName::placeholder{color:var(--quiet);opacity:1}
+.trackHeads .trackName:hover{border-color:var(--edge)}.trackHeads .trackName:focus{background:var(--well);border-color:var(--blue);outline:none}
+.trackHeads button{width:30px;height:30px;padding:0}.trackHeads [aria-pressed=true]{color:var(--orange)}
+.trackHeads input[type=range]{grid-column:1/-1;width:100%;min-width:0}
+.trackHeads .newTrack{width:100%;margin:2px 0;padding:0 10px;justify-content:flex-start;gap:8px;color:var(--quiet);border:1px dashed var(--edge);border-radius:calc(4px*var(--round))}
+.trackHeads .newTrack:hover{color:var(--ink);border-color:var(--mark)}
+.drops{height:32px;gap:6px;padding:0 8px 0 11px}.drops svg{width:14px;height:14px;transform:rotate(90deg)}
 .lanes{position:relative;overflow:hidden;background:var(--well);border-radius:calc(4px*var(--round));touch-action:none}
 .ruler{position:relative;cursor:pointer;background:var(--panel)}
-.ruler span{position:absolute;padding:3px 0 0 5px;height:100%;font-size:12px;color:var(--quiet);border-left:1px solid color-mix(in srgb,var(--top) 28%,transparent);pointer-events:none}
+.ruler span{position:absolute;top:14px;bottom:0;padding:3px 0 0 5px;font-size:12px;line-height:16px;color:var(--quiet);border-left:1px solid color-mix(in srgb,var(--top) 28%,transparent);pointer-events:none}
+.looper{position:absolute;inset:0 0 auto;height:14px;background:var(--low);cursor:crosshair}
+.looper>div{position:absolute;top:2px;height:10px;min-width:4px;background:var(--mark);opacity:.35;border-radius:3px}
+.looper.on>div{background:var(--blue);opacity:.45}.looper.part>div{cursor:grab}.looper.on.part>div{opacity:1}
+.looper:hover>div{opacity:.7}.looper.on.part:hover>div{opacity:1}
+.looper i{position:absolute;top:-2px;bottom:-2px;left:0;width:min(9px,40%);cursor:ew-resize}.looper i+i{left:auto;right:0}
+.looper.part i{background:var(--top);opacity:.75;border-radius:3px;width:min(5px,40%)}
+.lanes .looped{position:absolute;bottom:0;background:color-mix(in srgb,var(--blue) 8%,transparent);border:solid color-mix(in srgb,var(--blue) 65%,transparent);border-width:0 1px;pointer-events:none}
 .lane{border-top:1px solid var(--faint)}
 .lane.hushed{background-color:var(--well)}
 .lane.over{background-color:var(--raised)}
+.lane.fresh{display:grid;place-items:center;overflow:hidden}.lane.fresh small{color:var(--quiet);pointer-events:none}
 .lanes .after{position:absolute;right:0;bottom:0;background:color-mix(in srgb,var(--ground) 60%,transparent);border-left:2px solid var(--mark);pointer-events:none}
-.lanes .clip{position:absolute;min-width:0;min-height:0;justify-content:flex-start;align-items:flex-start;overflow:hidden;background:var(--chosen);border:1px solid var(--blue);border-radius:calc(4px*var(--round));cursor:grab;touch-action:none}
-.lanes .clip:hover{background:var(--chosenOver)}
+.clips{position:absolute;inset:0;isolation:isolate;pointer-events:none}
+.lanes .clip{--clip:color-mix(in srgb,var(--mine) 24%,var(--well));position:absolute;min-width:0;min-height:0;padding:0;justify-content:flex-start;align-items:flex-start;overflow:hidden;background:var(--clip);border:1px solid var(--mine);border-radius:calc(4px*var(--round));cursor:grab;touch-action:none;pointer-events:auto}
+.lanes .clip:hover{--clip:color-mix(in srgb,var(--mine) 32%,var(--well))}
 .lanes .clip:active{cursor:grabbing}
-.lanes .clip.chosen{box-shadow:0 0 0 1px var(--top);border-color:var(--top);z-index:1}
+.lanes .clip.chosen{box-shadow:0 0 0 1px var(--top);border-color:var(--top)}
+.lanes .clip.above{border-radius:calc(4px*var(--round)) calc(4px*var(--round)) 0 0}
 .lanes .clip.hushed{opacity:.45}
-.lanes .clip.lost{background:var(--lost);border-color:var(--lostEdge);border-style:dashed}
-.lanes .clip.ghost{border-style:dashed;opacity:.7;pointer-events:none}
-.clip svg{position:absolute;left:0;top:14px;width:100%;height:calc(100% - 15px)}
-.clip path{fill:none;stroke:var(--blue);stroke-width:1.2;vector-effect:non-scaling-stroke}
+.lanes .clip.lost{--clip:var(--lost);border-color:var(--lostEdge);border-style:dashed}
+.lanes .clip.ghost{border-style:dashed;opacity:.85;pointer-events:none;box-shadow:0 0 0 1px var(--mine)}
+.lanes .clip.whole{background:none;border-style:dashed;opacity:.35;pointer-events:none}
+.lanes .covered{position:absolute;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--mine) 75%,var(--well)) 0 4px,var(--well) 4px 8px);border:1px solid color-mix(in srgb,var(--mine) 60%,transparent);border-top:0;border-radius:0 0 calc(4px*var(--round)) calc(4px*var(--round))}
+.clip svg{position:absolute;left:0;top:17px;width:100%;height:calc(100% - 19px)}
+.clip path{fill:none;stroke:var(--mine);stroke-width:1.2;vector-effect:non-scaling-stroke}
 .clip .round{stroke:color-mix(in srgb,var(--top) 50%,transparent);stroke-dasharray:3 3}
-.clip .name{position:relative;padding:1px 6px;font-size:12px;line-height:15px;font-weight:600;background:color-mix(in srgb,var(--chosen) 82%,transparent);border-radius:0 0 calc(4px*var(--round));pointer-events:none}
-.clip .tail{position:absolute;right:0;top:0;bottom:0;width:min(10px,40%);cursor:ew-resize}
+.clip .name{position:relative;padding:1px 7px;font-size:12px;line-height:16px;font-weight:600;background:color-mix(in srgb,var(--clip) 82%,transparent);border-radius:0 0 calc(4px*var(--round));pointer-events:none}
+.clip .tail{position:absolute;right:0;top:0;bottom:0;width:min(10px,30%);cursor:ew-resize}
+.clip .front{right:auto;left:0}
 .clip:is(:hover,.chosen) .tail{background:linear-gradient(90deg,transparent 3px,var(--top) 3px 5px,transparent 5px 7px,var(--top) 7px 9px,transparent 9px) center/10px 16px no-repeat}
-.lanes .start{position:absolute;top:11px;width:11px;height:12px;margin-left:-5px;background:var(--ink);clip-path:polygon(0 0,100% 0,50% 100%);pointer-events:none}
+.lanes .here{position:absolute;z-index:2;width:0;margin-left:-1px;border-left:2px dashed var(--orange);pointer-events:none}
+.lanes .guide{position:absolute;z-index:3;top:14px;bottom:0;width:0;border-left:1px dashed var(--top);pointer-events:none}
+.lanes .says{position:absolute;z-index:4;margin-left:6px;padding:0 7px;font-size:12px;line-height:20px;font-weight:600;white-space:nowrap;color:var(--ground);background:var(--ink);border-radius:calc(4px*var(--round));pointer-events:none}
+.lanes .says.left{margin-left:-6px;transform:translateX(-100%)}
+.flipped svg{transform:scaleX(-1)}
+.lanes .start{position:absolute;top:23px;width:11px;height:12px;margin-left:-5px;background:var(--ink);clip-path:polygon(0 0,100% 0,50% 100%);pointer-events:none}
 .lanes .start[hidden]{display:none}
-.lanes .head{position:absolute;z-index:2;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--orange);pointer-events:none}
-.lanes .tip{position:absolute;inset:24px 0 0;display:grid;place-items:center;color:var(--quiet);pointer-events:none}
+.lanes .head{position:absolute;z-index:2;top:14px;bottom:0;width:2px;margin-left:-1px;background:var(--orange);pointer-events:none}
+.lanes .tip{position:absolute;inset:36px 0 40px;display:grid;place-items:center;color:var(--quiet);pointer-events:none}
 .along{grid-column:2;margin-top:4px;min-height:10px}
-.addTrack{margin:2px 0 0 -6px;padding:0 6px;color:var(--quiet)}
-@media(max-width:1150px){.timeline{grid-template-columns:104px minmax(0,1fr) 26px}.studio .files .box{padding:0 9px}}
+@media(max-width:1150px){.timeline{grid-template-columns:140px minmax(0,1fr) 26px}.studio .files .box{padding:0 9px}}
 
 /* The DJ decks */
 .player:has(.booth) .left{grid-template-rows:minmax(0,306px) minmax(190px,1fr)}
@@ -845,8 +908,8 @@ input[type=range].djFader{writing-mode:vertical-lr;direction:rtl;width:30px;heig
 .djCross .box{height:28px;min-height:28px;width:68px;padding:0;font-size:12px}
 /* No room for both panels in a short window, so they scroll as one. */
 @media(max-height:780px){.player:has(.booth) .left{display:block;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--rim) transparent}.player:has(.booth) :is(.library,.library nav){overflow:visible}.player:has(.booth) .eq{height:235px;margin-top:12px}}
-@media(max-width:1400px){.transport .word{display:none}}
-@media(max-width:1400px){.transport{gap:8px}.transport .box{padding:0 12px}}
+@media(max-width:1510px){.transport .word{display:none}}
+@media(max-width:1510px){.transport{gap:8px}.transport .box{padding:0 12px}}
 @media(max-width:1150px){.transport{gap:5px}.djDeck{padding-inline:10px}.djMixer{padding-inline:8px;column-gap:8px}.djKeys .box{padding:0 4px}.djName b{font-size:15px}}
 
 /* Which apps come through the cable. */
@@ -917,3 +980,41 @@ input[type=range].djFader{writing-mode:vertical-lr;direction:rtl;width:30px;heig
 .themeSixteen{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:10px 0}
 .themeSixteen>span{flex:1 0 150px}.themeSixteen small{display:block;text-align:left}
 .themeSixteen input[type=color]{width:22px;height:22px}
+
+/* The top row makes room for the window's own buttons, a bit at a time as the window gets narrower. */
+.top.top{padding-right:140px}
+@media(min-width:1511px) and (max-width:1600px){.transport{gap:9px}.transport .box{padding:0 14px}}
+@media(max-width:1390px){.top{gap:10px}.brand{font-size:17.5px;gap:7px}.brand svg{width:26px;height:25px}.transport{gap:6px}.transport .box{padding:0 10px;font-size:14px}.volume{gap:2px}.volume span{display:none}.volume input{width:90px}}
+@media(max-width:1250px){.brand span{display:none}}
+@media(max-width:1090px){.mixWord{display:none}.volume input{width:70px}}
+
+/* Says how much a window is zoomed, for a moment. */
+.zoomSaid{position:fixed;top:72px;left:50%;transform:translateX(-50%);z-index:40;padding:8px 16px;border:1px solid var(--edge);border-radius:calc(6px*var(--round));background:var(--raised);color:var(--ink);font-weight:600;pointer-events:none}
+
+/* Keyboard shortcuts */
+.keysPage .scroll{container-type:inline-size}
+.keySets{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:6px 0 14px;border-bottom:1px solid var(--line)}
+.keySets .which{margin:0}.keySets .which button{padding:0 12px;height:28px;white-space:nowrap}
+.keySets .room{flex:1}.keySets .box{white-space:nowrap}.keySets .box[aria-pressed=true]{border-color:var(--blue);background:var(--chosen);color:var(--top)}
+.keyCols{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:26px;align-items:start}
+.keyFind{width:100%;height:34px;margin:14px 0 2px;padding:0 12px;box-sizing:border-box;background:var(--well);border:1px solid var(--edge);border-radius:calc(5px*var(--round))}
+.keyLine{display:grid;grid-template-columns:minmax(0,1fr) auto 70px;align-items:center;gap:12px;min-height:38px;padding:2px 0 2px 8px;border-radius:calc(5px*var(--round))}
+.keyLine:hover{background:color-mix(in srgb,var(--top) 4%,transparent)}.keyLine.choosingKey{background:var(--chosen)}
+.keyLine small{display:block;font-size:12px}.keyLine.own small{color:var(--orange)}
+.keyLine>.which{margin:0;grid-column:2/4}.keyLine>.which button{height:28px;padding:0 12px}
+.keyLine .back{font-size:12.5px;color:var(--quiet)}
+.keyChoices{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px}
+.keyChoices>button:not(.box){padding:0 4px}.keyChoices b{margin-right:6px;color:var(--top)}
+.keyChoices .noKey{color:var(--quiet);font-size:13px;padding:0 4px;margin-right:36px}
+.keyChoices .another{opacity:0}.keyLine:hover .another,.another:focus-visible{opacity:1}.keyChoices .another svg{width:14px}
+.keyCaps{display:inline-flex;align-items:center;gap:4px}.keyCaps i{font-style:normal;font-size:12px;color:var(--quiet)}
+.keysPage kbd{min-width:24px;box-sizing:border-box;padding:0 8px;text-align:center;white-space:nowrap;font:600 12.5px/22px "Segoe UI",sans-serif;border:1px solid var(--rim);border-bottom-width:2px;border-radius:calc(5px*var(--round));background:var(--button);color:var(--ink)}
+.keyLine.own kbd{border-color:var(--orange);color:var(--orange)}
+.keySide{position:sticky;top:0;background:none}.keySide .muted{margin:14px 4px}
+.keyCard{margin-top:14px;padding:14px 16px;background:var(--raised);border:1px solid var(--edge);border-radius:calc(8px*var(--round))}
+.keyCard h4{margin:0 0 6px;font-size:15px}.keyCard p{font-size:13.5px;color:var(--quiet)}.keyCard p b{color:var(--ink)}
+.keyCard kbd{font-size:11.5px;line-height:18px;padding:0 6px}
+.keyCard>div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:10px}.keyCard.taken{border-color:var(--orange)}
+@container (max-width:780px){.keyCols{grid-template-columns:minmax(0,1fr);gap:0}.keySide{display:contents}.keySide>*{order:1}.keySide>.taken{order:-1;position:sticky;top:0;z-index:2}}
+.progress .row{justify-content:space-between;gap:8px}.progress .tool{flex:none}
+.songs .copies{display:flex;flex:none;gap:8px;margin-left:auto}.songs .findCopies{flex:none;margin-left:auto}

@@ -14,9 +14,12 @@ pub mod heard;
 pub mod mix;
 pub mod pads;
 pub mod rack;
+mod rarer;
 pub mod score;
 pub mod snippet;
 pub mod song;
+#[cfg(windows)]
+mod windows_media;
 
 /// Every song is converted to this rate when it loads.
 pub const SAMPLE_RATE: u32 = 44_100;

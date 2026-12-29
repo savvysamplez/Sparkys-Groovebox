@@ -1,8 +1,9 @@
 // The sixteen pads, the switches for all of them, and the settings of the one that's chosen.
 
 import { memo, type CSSProperties, type ReactNode } from "react";
-import { BANK, plainPad } from "./chops";
+import { BANK, cutOfPad, padExtras, plainPad } from "./chops";
 import { Choice, Dial, percent, time } from "./Controls";
+import { pickUp, type Carried } from "./Drag";
 import { engine, type Pad, type Pads, type Sample, type Samples } from "./engine";
 import { Icon } from "./icons";
 import { colourOf, type Colours } from "./look";
@@ -18,6 +19,15 @@ export const nameOf = (pad: Pad, made: Sample[]) => {
   const name = made.find((m) => m.path === pad.path)?.name ?? pad.path.split(/[\\/]/).at(-1);
   return pad.piece ? `${name} ${pad.piece}` : `${name}`;
 };
+
+/** A pad's sound, ready to go to the studio. It's still the same file. */
+export function carriedPad(pad: Pad, made: Sample[]): Carried {
+  const sample = made.find((m) => m.path === pad.path) ?? { path: pad.path, name: nameOf(pad, made), category: "" };
+  return { name: nameOf(pad, made), sample, cut: cutOfPad(pad), pad: true, note: padExtras(pad) ? "The pad’s own pitch, fades and back-and-forth repeat don’t go with it." : undefined };
+}
+
+/** How far off a pad the mouse has to go to take its sound along. */
+const OFF = 10;
 
 const mine = (look: Drawings, colours: Colours, i: number) => ({ "--mine": look.sample(colourOf(colours, i, look.sixteen)) }) as CSSProperties;
 
@@ -61,7 +71,7 @@ export function Banks({ samples, places, over, colours, bank, letters, chosen, o
                   style={mine(drawn, colours, i)}
                   className={["pad", !pad && "bare", state, over === i && "over", chosen === i && "picked"].filter(Boolean).join(" ")}
                   aria-label={pad ? `Pad ${i + 1}, ${name}` : `Pad ${i + 1}, empty`}
-                  title={pad ? `Click to play it and change its settings, or press ${letters ? `${LETTERS[i]}, or ` : ""}${n + 1} with bank ${letter} on. Right-click for more` : "Choose a sample for this pad"}
+                  title={pad ? `Click to play it and change its settings, or press ${letters ? `${LETTERS[i]}, or ` : ""}${n + 1} with bank ${letter} on. Drag it off to take it to the studio. Right-click for more` : "Choose a sample for this pad"}
                   // On the way down, so it plays at once.
                   onPointerDown={(e) => {
                     if (e.button !== 0) return;
@@ -69,6 +79,14 @@ export function Banks({ samples, places, over, colours, bank, letters, chosen, o
                     if (!pad) return;
                     e.currentTarget.setPointerCapture(e.pointerId);
                     hands.down(`pointer${e.pointerId}`, i + 1);
+                  }}
+                  onPointerMove={(e) => {
+                    if (!pad || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                    const { left, right, top, bottom } = e.currentTarget.getBoundingClientRect();
+                    if (e.clientX > left - OFF && e.clientX < right + OFF && e.clientY > top - OFF && e.clientY < bottom + OFF) return;
+                    e.currentTarget.releasePointerCapture(e.pointerId); // which lets go of the pad
+                    void engine.pressPad(i + 1, true);
+                    pickUp(e, carriedPad(pad, made), true);
                   }}
                   onPointerUp={(e) => hands.up(`pointer${e.pointerId}`)}
                   onLostPointerCapture={(e) => hands.up(`pointer${e.pointerId}`)}
@@ -114,7 +132,7 @@ export function AllPads({ pads, letters, onLetters, onChange }: { pads: Pads; le
   return (
     <div className="allPads" role="group" aria-label="All the pads">
       <div className="padSwitches">
-        <Tool icon="keyboard" name="Keyboard" hint="Play the pads with the letters: Q to I are pads 1 to 8, and A to K are 9 to 16" on={letters} onClick={() => onLetters(!letters)} />
+        <Tool icon="keyboard" name="Keyboard" does="letters" hint="Play the pads with the letters: Q to I are pads 1 to 8, and A to K are 9 to 16" on={letters} onClick={() => onLetters(!letters)} />
         <Tool icon="onBeat" name="On the beat" hint="Pads wait for the next beat of the music" on={pads.onBeat} onClick={() => onChange({ onBeat: !pads.onBeat })} />
         <Tool icon="oneAtATime" name="One at a time" hint="Each pad cuts off the one before, as chopped drums need" on={pads.alone} onClick={() => onChange({ alone: !pads.alone })} />
         <Tool icon="matchTempo" name="Match tempo" hint="Fits each sample to the speed of the song that’s playing, and leaves its notes alone" on={pads.matchTempo} onClick={() => onChange({ matchTempo: !pads.matchTempo })} />

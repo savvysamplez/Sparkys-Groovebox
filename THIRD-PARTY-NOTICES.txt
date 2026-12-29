@@ -231,6 +231,13 @@ names:
 Symphonia (audio file reading), Mozilla Public License 2.0, used unmodified.
 Source: https://github.com/pdeljanov/Symphonia
 
+wavicle (WavPack file reading), Copyright 2026 Mark Alan Boykin, Mozilla Public License 2.0,
+used unmodified. Source: https://github.com/merely-made/woodshed
+
+opus-decoder (Opus file reading) and ape-decoder (Monkey's Audio file reading) are used under
+the MIT licence, which is written out above. https://github.com/TadeuszWolfGang/Rusopus
+https://github.com/OMBS-IO/ape-decoder
+
 wasapi (sound from other apps), Copyright (c) 2020 Henrik Enquist, is used under the
 MIT licence, which is written out above. https://github.com/HEnquist/wasapi-rs
 

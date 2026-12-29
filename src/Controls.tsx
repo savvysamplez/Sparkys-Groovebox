@@ -5,6 +5,7 @@ import { Icon, type IconName } from "./icons";
 import type { Controls } from "./look";
 import type { Grid } from "./snippet";
 import { tip } from "./Tip";
+import { notch, useTurn } from "./turning";
 
 /** How much a grab can take, in seconds. */
 const LENGTHS = [30, 45, 60, 90, 120];
@@ -106,9 +107,15 @@ export function Dial({ name, icon, label = name, value, min = 0, max, step, plai
   const place = placeOf(value);
   const drag = useRef<{ y: number; place: number } | null>(null);
   const about = [hint, "Double-click to put it back."].filter(Boolean).join(". ");
+  /** Moves it along by a part of its length, and always by one step at least. */
+  const nudge = (way: number, by: number) => {
+    const moved = valueAt(place + way * by);
+    set((moved - value) * way > 0 ? moved : value + way * step);
+  };
+  const box = useTurn<HTMLDivElement & HTMLLabelElement>(off ? null : (way, slow) => nudge(way, notch((max - min) / step, slow)));
   if (!knob) {
     return (
-      <label className={off ? "slide off" : "slide"} {...tip(label, about)}>
+      <label ref={box} className={off ? "slide off" : "slide"} {...tip(label, about)}>
         <span>{icon ? <Icon name={icon} /> : name}</span>
         <input
           type="range"
@@ -131,7 +138,7 @@ export function Dial({ name, icon, label = name, value, min = 0, max, step, plai
   const point = (degrees: number, r: number) => `${(r * Math.sin((degrees * Math.PI) / 180)).toFixed(2)} ${(-r * Math.cos((degrees * Math.PI) / 180)).toFixed(2)}`;
   const arc = (from: number, to: number) => `M${point(from, 17)}A17 17 0 ${to - from > 180 ? 1 : 0} 1 ${point(to, 17)}`;
   return (
-    <div className={off ? "dial off" : "dial"} {...tip(label, `Drag it up or down. ${about}`)}>
+    <div ref={box} className={off ? "dial off" : "dial"} {...tip(label, `Drag it up or down, or use the mouse wheel. ${about}`)}>
       <span>{icon ? <Icon name={icon} /> : name}</span>
       <div
         className="knob"
@@ -163,8 +170,7 @@ export function Dial({ name, icon, label = name, value, min = 0, max, step, plai
           if (off || (!way && e.key !== "Home")) return;
           e.preventDefault();
           if (!way) return set(plain);
-          const moved = valueAt(place + way * 0.02);
-          set((moved - value) * way > 0 ? moved : value + way * step);
+          nudge(way, 0.02);
         }}
       >
         <svg viewBox="-20 -20 40 40" aria-hidden="true">

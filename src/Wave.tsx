@@ -2,13 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { SpaceKey, useAreas } from "./Area";
+import type { ActionId } from "./actions";
 import { piecesOf, type Piece, type Way } from "./chops";
 import { Dial, GridChoice, paceOf, percent, time } from "./Controls";
+import { pickUp, type Carried } from "./Drag";
 import { Edge, sizeOf } from "./Edge";
 import { clock, engine, plural, type Edit, type Rhythm } from "./engine";
 import { colourOf, type Colours } from "./look";
 import { useDrawings } from "./themed";
-import { beatsIn, gridLines, lengthOf, mark, move, moveBeats, snap, toSample, toSound, type Grid } from "./snippet";
+import { useDoes } from "./shortcuts";
+import { beatsIn, gridLines, lengthOf, mark, move, moveBeats, nextGrid, snap, toSample, toSound, type Grid } from "./snippet";
 import { slide, type Span } from "./span";
 import { Tool } from "./Tip";
 import type { Work, Working } from "./work";
@@ -16,7 +19,7 @@ import { useZoom, ZoomBar, ZoomButtons } from "./Zoom";
 
 /** How near an end has to be to a beat to catch on it, in pixels. */
 const CATCH = 9;
-const ARROWS = "Hold Shift to go slowly, or Ctrl to go very slowly. The left and right keys move it too";
+const ARROWS = "Hold Shift to go slowly, or Ctrl to go very slowly. The left and right keys move it too, unless you’ve changed them";
 
 type Props = {
   work: Work;
@@ -34,6 +37,9 @@ type Props = {
   onCut: (at: number) => void;
   onUndo: () => void;
   onSave: () => void;
+  /** This sound, for the studio. */
+  carried: Carried;
+  onStudio: () => void;
   onDelete: () => void;
   fail: (e: unknown) => void;
 };
@@ -41,7 +47,7 @@ type Props = {
 const WAYS: [Way, string][] = [["hits", "At the drum hits"], [4, "Into 4 even parts"], [8, "Into 8 even parts"], [16, "Into 16 even parts"], ["mine", "Where I’ve cut"]];
 
 /** The waveform, where the part to keep is marked and cut up, and everything that can be done to it. */
-export function Wave({ work, playKey, grid, onGrid, place, colours, padOf, onChange, onWay, onFill, filling, onCut, onUndo, onSave, onDelete, fail }: Props) {
+export function Wave({ work, playKey, grid, onGrid, place, colours, padOf, onChange, onWay, onFill, filling, onCut, onUndo, onSave, carried, onStudio, onDelete, fail }: Props) {
   const { id, seconds, file, edit, gain, looped, rhythm, cuts, way } = work;
   const pieces = useMemo(() => piecesOf(edit, cuts), [edit, cuts]);
   const cutUp = pieces.length > 1;
@@ -49,7 +55,7 @@ export function Wave({ work, playKey, grid, onGrid, place, colours, padOf, onCha
   const look = useDrawings();
   const colourAt = (pad: number) => look.sample(colourOf(colours, pad, look.sixteen));
   const paint = cutUp ? pieces.map((p) => colourAt(padOf(p))).join() : colourAt(0);
-  const { active, big, sizes, space } = useAreas();
+  const { big, sizes, space } = useAreas();
   const which = big === "sampler" ? "bigWave" : "wave";
   const [snapping, setSnapping] = useState(true);
   const lines = useMemo(() => (rhythm ? gridLines(rhythm, grid) : []), [rhythm, grid]);
@@ -171,15 +177,8 @@ export function Wave({ work, playKey, grid, onGrid, place, colours, padOf, onCha
     drag.current = null;
     setDragging(false);
   };
-  const keys = useRef((_: KeyboardEvent) => {});
-  keys.current = (e) => {
-    if (e.key === "Escape" && drag.current) return cancel();
-    const way = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    // The same keys work sliders, and other parts of the window have their own uses for them.
-    const busy = active !== "sampler" || (e.target as Element).closest?.("input, textarea, select, dialog, .decks, .turntables") || document.querySelector("dialog[open], .menu, .player[inert]");
-    if (!way || drag.current || e.defaultPrevented || e.altKey || e.metaKey || busy) return;
-    e.preventDefault();
-    const small = e.ctrlKey ? 0.001 : e.shiftKey ? 0.01 : 0;
+  /** Moves what was touched last. `small` is how far in seconds, or from beat to beat if that isn't said. */
+  const shift = (way: 1 | -1, small = 0) => {
     if (chosen === "beats" && rhythm) return slideBeats(rhythm, edit, way * (small || 0.05));
     const what = chosen === "beats" ? "all" : chosen;
     // From beat to beat, unless it's to go slowly.
@@ -191,8 +190,34 @@ export function Wave({ work, playKey, grid, onGrid, place, colours, padOf, onCha
     const [before, now] = what === "to" ? [edit.to, part.to] : [edit.from, part.from];
     if (inView(before) && !inView(now)) zooming.change((view, total) => slide(view, total, now - (view.from + view.to) / 2));
   };
+  const middle = (edit.from + edit.to) / 2;
+  const flip = { loop: () => onChange({ looped: !looped }), reverse: () => onChange({ edit: { ...edit, reverse: !edit.reverse } }), snap: () => setSnapping(!snapping) };
+  const does: Partial<Record<ActionId, () => void>> = {
+    undo: () => work.undo.length > 0 && onUndo(),
+    save: onSave,
+    loop: flip.loop,
+    snap: () => rhythm && flip.snap(),
+    finer: () => rhythm && onGrid(nextGrid(grid, 1)),
+    wider: () => rhythm && onGrid(nextGrid(grid, -1)),
+    left: () => shift(-1),
+    right: () => shift(1),
+    leftSlow: () => shift(-1, 0.01),
+    rightSlow: () => shift(1, 0.01),
+    leftSlower: () => shift(-1, 0.001),
+    rightSlower: () => shift(1, 0.001),
+    zoomIn: () => zooming.zoom(2, middle),
+    zoomOut: () => zooming.zoom(0.5, middle),
+    zoomAll: zooming.all,
+    cut: cutHere,
+    reverse: flip.reverse,
+    fill: () => filling || onFill(),
+  };
+  useDoes("sampler", drag.current ? {} : does);
+  // Esc puts back what's being dragged.
+  const letGo = useRef(cancel);
+  letGo.current = cancel;
   useEffect(() => {
-    const listen = (e: KeyboardEvent) => keys.current(e);
+    const listen = (e: KeyboardEvent) => void (e.key === "Escape" && drag.current && letGo.current());
     window.addEventListener("keydown", listen);
     return () => window.removeEventListener("keydown", listen);
   }, []);
@@ -358,17 +383,17 @@ export function Wave({ work, playKey, grid, onGrid, place, colours, padOf, onCha
             <ZoomBar zooming={zooming} total={seconds} />
           </div>
         </div>
-        <ZoomButtons zooming={zooming} at={(edit.from + edit.to) / 2} />
+        <ZoomButtons zooming={zooming} at={middle} />
       </div>
       <Edge name="Height of the sample" which={which} holder=".cutter" area=".cutBox" />
       <div className="cutTools">
         <div className="tools">
-          <Tool icon={playing ? "stop" : "play"} name={playing ? "Stop" : "Play"} keys={space === "sample" ? "Space" : undefined} className="main" onClick={() => (playing ? stop() : play())}>
+          <Tool icon={playing ? "stop" : "play"} name={playing ? "Stop" : "Play"} does={space === "sample" ? "play" : undefined} className="main" onClick={() => (playing ? stop() : play())}>
             <SpaceKey plays="sample" />
           </Tool>
-          <Tool icon="loop" name="Loop" hint="Goes round and round" on={looped} onClick={() => onChange({ looped: !looped })} />
-          <Tool icon="reverse" name="Reverse" hint="Plays it backwards" on={edit.reverse} onClick={() => onChange({ edit: { ...edit, reverse: !edit.reverse } })} />
-          {rhythm && <Tool icon="snap" name="Snap" hint={`The ends and the cuts catch on the ${grid === "off" ? "beat" : "grid"} when they’re close to it`} on={snapping} onClick={() => setSnapping(!snapping)} />}
+          <Tool icon="loop" name="Loop" does="loop" hint="Goes round and round" on={looped} onClick={flip.loop} />
+          <Tool icon="reverse" name="Reverse" does="reverse" hint="Plays it backwards" on={edit.reverse} onClick={flip.reverse} />
+          {rhythm && <Tool icon="snap" name="Snap" does="snap" hint={`The ends and the cuts catch on the ${grid === "off" ? "beat" : "grid"} when they’re close to it`} on={snapping} onClick={flip.snap} />}
         </div>
         <div className="tools dials">
           <Dial name="Volume" icon="sound" value={gain} max={2} step={0.05} plain={1} show={percent} onChange={(gain) => onChange({ gain })} />
@@ -376,7 +401,7 @@ export function Wave({ work, playKey, grid, onGrid, place, colours, padOf, onCha
           <Dial name="Fade" icon="fadeIn" hint="Fades in and out at the ends" value={Math.min(edit.fade, most)} max={most} step={0.01} plain={0} show={time} onChange={(fade) => onChange({ edit: { ...edit, fade } })} />
         </div>
         <div className="tools">
-          <Tool icon="fillPads" name="Fill pads" hint="Cuts it up and puts the pieces on the pads. Pads set to Keep are left alone" className="fill" off={filling} onClick={onFill} />
+          <Tool icon="fillPads" name="Fill pads" does="fill" hint="Cuts it up and puts the pieces on the pads. Pads set to Keep are left alone" className="fill" off={filling} onClick={onFill} />
           <select className="box" aria-label="Where Fill pads cuts" value={way} onChange={(e) => onWay(WAYS.find(([w]) => String(w) === e.target.value)![0])}>
             {WAYS.map(([w, name]) => (
               <option key={w} value={w}>
@@ -384,11 +409,19 @@ export function Wave({ work, playKey, grid, onGrid, place, colours, padOf, onCha
               </option>
             ))}
           </select>
-          <Tool icon="cutHere" name="Cut here" hint="Cuts where it’s playing, or where you last clicked on the wave" onClick={cutHere} />
-          <Tool icon="undo" name="Undo cuts" hint="Takes back the last cut, or the last Fill pads" off={work.undo.length === 0} onClick={onUndo} />
+          <Tool icon="cutHere" name="Cut here" does="cut" hint="Cuts where it’s playing, or where you last clicked on the wave" onClick={cutHere} />
+          <Tool icon="undo" name="Undo cuts" does="undo" hint="Takes back the last cut, or the last Fill pads" off={work.undo.length === 0} onClick={onUndo} />
         </div>
         <div className="tools ends">
-          <Tool icon="save" name="Save" hint="Keeps it in My samples" className="main" onClick={onSave} />
+          <Tool
+            icon="grip"
+            name="To the studio"
+            hint={`Drag it to the studio, or click to put it on a track there. ${carried.unsaved ? "You’ll be asked to save it first" : "It plays from the same file, which stays as it is"}`}
+            className="grab"
+            onPointerDown={(e) => e.button === 0 && pickUp(e, carried)}
+            onClick={onStudio}
+          />
+          <Tool icon="save" name="Save" does="save" hint="Keeps it in My samples" className="main" onClick={onSave} />
           <Tool icon="bin" name={file ? "Delete" : "Throw away"} hint={file ? "Sends it to the Recycle Bin. It asks first" : "It hasn’t been saved, so it asks first"} className="danger" onClick={onDelete} />
         </div>
       </div>

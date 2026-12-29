@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { clock, plural, type Column, type Song, type Sort } from "./engine";
 import { Grow, useArea } from "./Area";
+import { kindOf, type Copy } from "./copies";
 import { Icon, type IconName } from "./icons";
+import { Tool } from "./Tip";
 
 const ROW = 36;
 const HEAD = 32;
@@ -21,6 +23,11 @@ type Props = {
   played: Set<number>;
   selected: Set<number>;
   libraryEmpty: boolean;
+  /** Only songs with copies are showing, with these files. The ones that are selected are to go. */
+  copies: Map<number, Copy> | null;
+  onFindCopies: () => void;
+  onRemoveCopies: () => void;
+  onCloseCopies: () => void;
   onSearch: (text: string) => void;
   onSort: (sort: Sort) => void;
   onSelect: (songs: Set<number>) => void;
@@ -62,15 +69,17 @@ export function Songs(props: Props) {
 
   const pick = (index: number, e: { ctrlKey: boolean; shiftKey: boolean }) => {
     const id = songs[index].id;
+    // A click ticks and unticks a copy, or one would lose all the rest.
+    const adding = e.ctrlKey || !!props.copies;
     const from = songs.findIndex((s) => s.id === anchor.current);
     if (e.shiftKey && from >= 0) {
       const range = songs.slice(Math.min(from, index), Math.max(from, index) + 1).map((s) => s.id);
-      props.onSelect(new Set(e.ctrlKey ? [...selected, ...range] : range));
+      props.onSelect(new Set(adding ? [...selected, ...range] : range));
       return;
     }
     anchor.current = id;
-    const picked = new Set(e.ctrlKey ? selected : []);
-    if (!e.ctrlKey || !picked.delete(id)) picked.add(id);
+    const picked = new Set(adding ? selected : []);
+    if (!adding || !picked.delete(id)) picked.add(id);
     props.onSelect(picked);
   };
 
@@ -78,6 +87,7 @@ export function Songs(props: Props) {
   const keys = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLButtonElement || songs.length === 0) return;
     const move = { ArrowDown: 1, ArrowUp: -1, PageDown: 12, PageUp: -12, Home: -songs.length, End: songs.length }[e.key];
+    if (move && props.copies) return; // the list scrolls by itself
     if (move) {
       const at = songs.findIndex((s) => selected.has(s.id)) < 0 ? -1 : Math.min(cursor.current, songs.length - 1);
       const to = Math.min(songs.length - 1, Math.max(0, at + move));
@@ -121,6 +131,19 @@ export function Songs(props: Props) {
           <span>{props.title}</span>
           <small>{search ? `${plural(songs.length, "song")} found` : plural(songs.length, "song")}</small>
         </h2>
+        {props.copies && (
+          <div className="copies">
+            <button className="box danger" disabled={selected.size === 0} onClick={props.onRemoveCopies}>
+              Remove {plural(selected.size, "duplicate")}…
+            </button>
+            <button className="box" onClick={props.onCloseCopies}>
+              Done
+            </button>
+          </div>
+        )}
+        {!props.copies && (
+          <Tool className="findCopies" icon="copies" name="Remove duplicates" hint="Finds every song you have more than once, and asks before it takes the extra ones out" off={props.libraryEmpty} onClick={props.onFindCopies} />
+        )}
         <label className="search">
           <Icon name="search" />
           <input
@@ -174,7 +197,7 @@ export function Songs(props: Props) {
                   queue: () => props.onQueue([song.id]),
                   grab: (e) => props.onGrab(e, song),
                   menu: (e) => {
-                    if (!selected.has(song.id)) pick(first + i, { ctrlKey: false, shiftKey: false });
+                    if (!selected.has(song.id) && !props.copies) pick(first + i, { ctrlKey: false, shiftKey: false });
                     props.onMenu(e, song);
                   },
                 }}
@@ -212,11 +235,16 @@ export function Songs(props: Props) {
 type Status = { name: string; icon: IconName; style: string; why?: string } | null;
 
 function statusOf(song: Song, p: Props): Status {
+  const copy = p.copies?.get(song.id);
+  if (copy) {
+    const goes = p.selected.has(song.id);
+    return { name: `${goes ? "Remove" : "Keep"}: ${kindOf(copy)}`, icon: goes ? "close" : "check", style: goes ? "faded" : "", why: copy.path };
+  }
   if (song.id === p.playing) return { name: p.dj ? "Deck 1" : "Playing", icon: "live", style: "now" };
   if (song.id === p.next) return { name: p.dj ? "Deck 2" : "Next", icon: p.dj ? "live" : "next", style: "next" };
   if (song.missing) return { name: "File missing", icon: "warn", style: "faded", why: "The file isn't where it was" };
   if (song.problem) return { name: "Can't play", icon: "warn", style: "faded", why: song.problem };
-  if (song.id === p.finding) return { name: "Finding beats", icon: "wait", style: "muted" };
+  if (song.id === p.finding) return { name: "Finding BPM", icon: "wait", style: "muted" };
   if (p.played.has(song.id)) return { name: "Played", icon: "check", style: "played" };
   if (song.checked && !song.bpm) return { name: "No beat", icon: "none", style: "muted", why: "No steady beat, so it fades in and out" };
   return null;

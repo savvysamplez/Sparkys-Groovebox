@@ -64,6 +64,9 @@ type Origin = {
   /** How it was when it was last saved or opened. */
   clean: Look;
 };
+/** How strong an effect is when it's first added. */
+const ADDED = 0.6;
+
 type Step = { look: Look; origin: Origin };
 
 /** Their own picture and maths stay when they try another starting look. */
@@ -305,6 +308,8 @@ export function Creator({ now, made, canPlay, onToggle, onChanged, onMenu, onAsk
 
   // ---- Controls ----
 
+  /** What a double-click goes back to: how this one started, or how strong an effect is when it's added. */
+  const usual = (name: Slider) => (EFFECTS.includes(name as Effect) && !origin.start[name] ? ADDED : origin.start[name]);
   const slider = (name: Slider, label: string, low = BOTH_WAYS.has(name) ? -1 : 0) => {
     return (
       <label className="setting">
@@ -317,6 +322,7 @@ export function Creator({ now, made, canPlay, onToggle, onChanged, onMenu, onAsk
           value={look[name]}
           style={{ "--level": `${((look[name] - low) / (1 - low)) * 100}%` } as CSSProperties}
           onChange={(e) => change({ [name]: Number(e.target.value) }, name)}
+          onDoubleClick={() => look[name] !== usual(name) && change({ [name]: usual(name) })}
         />
       </label>
     );
@@ -477,7 +483,7 @@ export function Creator({ now, made, canPlay, onToggle, onChanged, onMenu, onAsk
               <Fold key={group} title={group} note={on.map((effect) => EFFECT_NAMES[effect]).join(", ")}>
                 <div className="effects">
                   {effects.map((effect) => (
-                    <button key={effect} className="box" aria-pressed={look[effect] > 0} onClick={() => change({ [effect]: look[effect] > 0 ? 0 : 0.6 })}>
+                    <button key={effect} className="box" aria-pressed={look[effect] > 0} onClick={() => change({ [effect]: look[effect] > 0 ? 0 : ADDED })}>
                       {EFFECT_NAMES[effect]}
                     </button>
                   ))}

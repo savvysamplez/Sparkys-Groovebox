@@ -115,7 +115,9 @@ customisable." Bitwig having no themes, and people having to work around it, is 
    29 December 2026.* Themes are `.groovetheme` files in `My Themes`, as `.theme` belongs to Windows. A test makes 2,000
    themes at random and checks that all of them can be read.
 5. **Colours for samples and tracks:** the box of sixteen, Colour by, categories, and From the samples on the pads.
-6. **Track names and groups** in the studio. The biggest one, as it's a new feature as well as a colour. Needs its own yes.
+   *Partly built on 29 December 2026: each sample's colour in the studio and in My samples, the box of sixteen on
+   right-click, and a track's stripe from its first sample. Pads keep their own colours for now. Colour by and categories aren't built.*
+6. **Track names and groups** in the studio. *Names were built on 29 December 2026. Groups weren't.* The biggest one, as it's a new feature as well as a colour. Needs its own yes.
 
 ## Decided, 29 December 2026
 

@@ -1,6 +1,6 @@
 // Cutting a sound into pieces, and putting them on the pads.
 
-import type { Edit, Pad } from "./engine.ts";
+import type { Cut, Edit, Pad } from "./engine.ts";
 import { SHORTEST, toSample } from "./snippet.ts";
 
 export const PADS = 16;
@@ -55,6 +55,30 @@ export function addCut(edit: Edit, cuts: number[], at: number): number[] | strin
   if ([edit.from, ...old, edit.to].some((c) => Math.abs(c - at) < LEAST)) return "There’s a cut there already.";
   if (old.length >= PADS - 1) return `It’s in ${PADS} pieces already, which is as many as there are pads.`;
   return [...old, at].sort((a, b) => a - b);
+}
+
+/** Longer than any sample, for one that's kept to its end. */
+export const WHOLE = 3600;
+
+/** What a pad does to its file that the studio can do too, or nothing if it plays all of it as it is. */
+export function cutOfPad({ part, reverse, volume }: Pad): Cut | undefined {
+  if (!part && !reverse && volume === 1) return undefined;
+  const [from, to] = part ?? [0, WHOLE];
+  return { from, to, reverse, speed: 1, fade: 0, gain: volume };
+}
+/** Whether a pad does things that the studio can't. */
+export const padExtras = ({ pitch, fadeIn, fadeOut, repeat }: Pad) => pitch !== 0 || fadeIn > 0 || fadeOut > 0 || repeat === "backAndForth";
+
+/** What has to be done to a file to make the sound that's open in the sampler, and nothing if it's the
+ * same already. It's `null` if that can't be done, so it needs saving first. `baked` is what had been
+ * done to the sound that's open when that file was saved. */
+export function cutOfWork(baked: { edit: Edit; gain: number } | null, edit: Edit, gain: number): Cut | null | undefined {
+  if (!baked) return null;
+  const { from, to, reverse, speed, fade } = baked.edit;
+  if (baked.gain === gain && JSON.stringify(baked.edit) === JSON.stringify(edit)) return undefined;
+  const plain = !reverse && speed === 1 && fade === 0 && baked.gain === 1;
+  if (!plain || edit.from < from - 0.001 || edit.to > to + 0.001) return null;
+  return { from: Math.max(0, edit.from - from), to: edit.to - from, reverse: edit.reverse, speed: edit.speed, fade: edit.fade, gain };
 }
 
 export const freePads = (pads: (Pad | null)[]) => pads.filter((p) => !p?.keep).length;

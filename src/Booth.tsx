@@ -8,6 +8,7 @@ import { Icon } from "./icons";
 import { paceOf } from "./Controls";
 import { drawings, useDrawings } from "./themed";
 import { Record, useParts } from "./Turntables";
+import { turnedTo, useTurn } from "./turning";
 
 const SIDES = [0, 1] as const;
 /** How many times a second the picture of a song is worked out, as in the engine. */
@@ -381,6 +382,7 @@ function Deck({ side, deck, coming, now, range, onRange, inHand, onTouch, onHold
             min={-range}
             max={range}
             step={range / 200}
+            data-notch={0.1}
             disabled={off}
             value={(speed - 1) * 100}
             onChange={(e) => setSpeed(Number(e.target.value))}
@@ -504,7 +506,7 @@ function MixerDesk({ mixer, onChange, meters }: { mixer: Mixer; onChange: Dj["ch
               ))}
             </div>
             <div className="djLevels">
-              <input className="djFader" type="range" aria-label={`Volume of deck ${side + 1}`} title={`Volume of deck ${side + 1}`} value={Math.round(strip.fader * 100)} onChange={(e) => set({ fader: Number(e.target.value) / 100 })} />
+              <input className="djFader" type="range" aria-label={`Volume of deck ${side + 1}`} title={`Volume of deck ${side + 1}. Double-click for all the way up`} value={Math.round(strip.fader * 100)} onChange={(e) => set({ fader: Number(e.target.value) / 100 })} onDoubleClick={() => set({ fader: 1 })} />
               <div className="djMeter">
                 <i ref={meters[side]} />
               </div>
@@ -540,10 +542,12 @@ type KnobProps = { name: string; value: number; text: string; dim?: boolean; onC
 function Knob({ name, value, text, dim, onChange }: KnobProps) {
   const last = useRef<{ y: number; value: number } | null>(null);
   const set = (to: number) => onChange(Math.min(1, Math.max(-1, to)));
+  const box = useTurn<HTMLDivElement>((way, slow) => set(turnedTo({ value, min: -1, max: 1, step: 0.01 }, way, slow, slow ? 0.01 : 0.05)));
   const end = value * 135;
   const point = (degrees: number, r: number) => `${(r * Math.sin((degrees * Math.PI) / 180)).toFixed(2)} ${(-r * Math.cos((degrees * Math.PI) / 180)).toFixed(2)}`;
   return (
     <div
+      ref={box}
       className={dim ? "djKnob dim" : "djKnob"}
       role="slider"
       tabIndex={0}
@@ -552,7 +556,7 @@ function Knob({ name, value, text, dim, onChange }: KnobProps) {
       aria-valuemax={100}
       aria-valuenow={Math.round(value * 100)}
       aria-valuetext={text}
-      title={`${name}: ${text}. Drag it up or down, or double-click for the middle`}
+      title={`${name}: ${text}. Drag it up or down, or use the mouse wheel. Double-click for the middle`}
       style={{ "--turn": `${end}deg` } as CSSProperties}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
@@ -568,7 +572,6 @@ function Knob({ name, value, text, dim, onChange }: KnobProps) {
       }}
       onLostPointerCapture={() => (last.current = null)}
       onDoubleClick={() => set(0)}
-      onWheel={(e) => set(value - Math.sign(e.deltaY) * 0.05)}
       onKeyDown={(e) => {
         const step = { ArrowUp: 0.05, ArrowRight: 0.05, ArrowDown: -0.05, ArrowLeft: -0.05 }[e.key];
         if (step) e.preventDefault(), set(value + step);

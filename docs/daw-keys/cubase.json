@@ -1,0 +1,952 @@
+{
+ "program": "Cubase Pro",
+ "version": "15.0",
+ "actions": {
+  "play_stop": {
+   "keys": [
+    "Space"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  "play_pause": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "play_from_start_or_last_position": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "stop": {
+   "keys": [
+    "Numpad 0"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  "record": {
+   "keys": [
+    "Numpad *"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  "go_to_start": {
+   "keys": [
+    "Numpad ."
+   ],
+   "note": "Moves the cursor to the project start.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  "go_to_end": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "loop_on_off": {
+   "keys": [
+    "Numpad /"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  "metronome_on_off": {
+   "keys": [
+    "C"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  "tap_tempo": {
+   "keys": [
+    "Shift+Space"
+   ],
+   "note": "Tap repeatedly to set the project tempo.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_project_category_c.html?contentId=rm7i79Y6Y~VdtJNNv_vlVQ",
+   "official": true
+  },
+  "undo": {
+   "keys": [
+    "Ctrl+Z"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "redo": {
+   "keys": [
+    "Ctrl+Shift+Z"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "cut": {
+   "keys": [
+    "Ctrl+X"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "copy": {
+   "keys": [
+    "Ctrl+C"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "paste": {
+   "keys": [
+    "Ctrl+V"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "duplicate": {
+   "keys": [
+    "Ctrl+D"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "delete": {
+   "keys": [
+    "Delete",
+    "Backspace"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "select_all": {
+   "keys": [
+    "Ctrl+A"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "deselect": {
+   "keys": [
+    "Ctrl+Shift+A"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "rename": {
+   "keys": [
+    "F2",
+    "Alt+F2"
+   ],
+   "note": "F2 renames selected events. Alt+F2 renames the first selected track.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "split_at_cursor": {
+   "keys": [
+    "Alt+X"
+   ],
+   "note": "Splits events at the project cursor.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "join_or_consolidate": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "group": {
+   "keys": [
+    "Ctrl+G"
+   ],
+   "note": "Groups selected events in the Project window.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "ungroup": {
+   "keys": [
+    "Ctrl+U"
+   ],
+   "note": "Ungroups selected events in the Project window.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "mute_or_deactivate_clip": {
+   "keys": [
+    "Shift+M",
+    "Alt+M"
+   ],
+   "note": "For events in the Project window. Shift+M mutes selected events. Alt+M toggles mute on the selected objects.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "reverse": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "quantize": {
+   "keys": [
+    "Q"
+   ],
+   "note": "Applies quantization to the current selection in the Project window or an editor.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_quantize_category_c.html",
+   "official": true
+  },
+  "nudge_left": {
+   "keys": [
+    "Ctrl+Left Arrow"
+   ],
+   "note": "Moves selected events earlier in the timeline.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_nudge_category_c.html",
+   "official": true
+  },
+  "nudge_right": {
+   "keys": [
+    "Ctrl+Right Arrow"
+   ],
+   "note": "Moves selected events later in the timeline.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_nudge_category_c.html",
+   "official": true
+  },
+  "nudge_fine_left": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "nudge_fine_right": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "transpose_up": {
+   "keys": [
+    "Up Arrow"
+   ],
+   "note": "With notes selected in the Key Editor, raises pitch by one semitone.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_navigate_category_c.html",
+   "official": true
+  },
+  "transpose_down": {
+   "keys": [
+    "Down Arrow"
+   ],
+   "note": "With notes selected in the Key Editor, lowers pitch by one semitone.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_navigate_category_c.html",
+   "official": true
+  },
+  "transpose_octave_up": {
+   "keys": [
+    "Shift+Up Arrow"
+   ],
+   "note": "With notes selected in the Key Editor, raises pitch by one octave.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_navigate_category_c.html",
+   "official": true
+  },
+  "transpose_octave_down": {
+   "keys": [
+    "Shift+Down Arrow"
+   ],
+   "note": "With notes selected in the Key Editor, lowers pitch by one octave.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_navigate_category_c.html",
+   "official": true
+  },
+  "loop_selection": {
+   "keys": [
+    "Alt+P"
+   ],
+   "note": "Loops the current selection.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  "new_audio_track": {
+   "keys": [
+    "T"
+   ],
+   "note": "Opens the Add Track dialog in the Project window. Choose Audio there.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_add_track_category_c.html?contentId=wIuEZe9eg~jgHlhQPXOfBA",
+   "official": true
+  },
+  "new_instrument_or_midi_track": {
+   "keys": [
+    "T"
+   ],
+   "note": "Opens the Add Track dialog in the Project window. Choose Instrument or MIDI there.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_add_track_category_c.html?contentId=wIuEZe9eg~jgHlhQPXOfBA",
+   "official": true
+  },
+  "delete_track": {
+   "keys": [
+    "Shift+Delete"
+   ],
+   "note": "Removes the tracks selected in the Project window.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_project_category_c.html?contentId=rm7i79Y6Y~VdtJNNv_vlVQ",
+   "official": true
+  },
+  "mute_track": {
+   "keys": [
+    "M"
+   ],
+   "note": "With a track selected in the Project window.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "solo_track": {
+   "keys": [
+    "S"
+   ],
+   "note": "With a track selected in the Project window.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "arm_track": {
+   "keys": [
+    "R"
+   ],
+   "note": "Toggles record enable for the selected track.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "next_track": {
+   "keys": [
+    "Down Arrow"
+   ],
+   "note": "With focus on the Project window track list, selects the next track.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_navigate_category_c.html",
+   "official": true
+  },
+  "previous_track": {
+   "keys": [
+    "Up Arrow"
+   ],
+   "note": "The first pass left this blank. The track-selection guide describes the arrow keys stepping through the Project window's track list. Up Arrow selects the track above the current one.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/track_handling/track_handlingtracks_with_arrow_keys_selecting_c.html?contentId=afALHmQ_EQCXh2K2Eu2DIA",
+   "official": true
+  },
+  "zoom_in_horizontal": {
+   "keys": [
+    "H",
+    "Ctrl+Wheel"
+   ],
+   "note": "In the Project window. The wheel gesture works over the event display and can also zoom out.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/project_window/project_window_zooming_c.html",
+   "official": true
+  },
+  "zoom_out_horizontal": {
+   "keys": [
+    "G",
+    "Ctrl+Wheel"
+   ],
+   "note": "In the Project window. The wheel gesture works over the event display and can also zoom in.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/project_window/project_window_zooming_c.html",
+   "official": true
+  },
+  "zoom_in_vertical": {
+   "keys": [
+    "Shift+H",
+    "Ctrl+Shift+Wheel"
+   ],
+   "note": "In the Project window. The wheel gesture works over the event display and can also zoom out.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/project_window/project_window_zooming_c.html",
+   "official": true
+  },
+  "zoom_out_vertical": {
+   "keys": [
+    "Shift+G",
+    "Ctrl+Shift+Wheel"
+   ],
+   "note": "In the Project window. The wheel gesture works over the event display and can also zoom in.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/project_window/project_window_zooming_c.html",
+   "official": true
+  },
+  "zoom_to_fit_all": {
+   "keys": [
+    "Shift+F"
+   ],
+   "note": "Fits the project in the Project window.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_zoom_category_c.html",
+   "official": true
+  },
+  "zoom_to_selection": {
+   "keys": [
+    "Alt+S"
+   ],
+   "note": "Zooms to the current selection.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_zoom_category_c.html",
+   "official": true
+  },
+  "snap_on_off": {
+   "keys": [
+    "J"
+   ],
+   "note": "In the Project window or editor with a Snap control.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "grid_narrower": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "grid_wider": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "full_screen": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "show_browser": {
+   "keys": [
+    "F5"
+   ],
+   "note": "Opens the MediaBay browser.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_media_category_c.html?contentId=bGLamTGEIRDoiebQBDJPlA",
+   "official": true
+  },
+  "show_mixer": {
+   "keys": [
+    "F3",
+    "Alt+F3"
+   ],
+   "note": "F3 opens the separate MixConsole window. Alt+F3 opens the MixConsole in the Project window.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_devices_category_c.html",
+   "official": true
+  },
+  "show_device_or_effects": {
+   "keys": [
+    "F11"
+   ],
+   "note": "Opens the VST Instruments window.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_devices_category_c.html",
+   "official": true
+  },
+  "switch_main_view": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "whole_interface_zoom_in": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "whole_interface_zoom_out": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "close_window": {
+   "keys": [
+    "Ctrl+W"
+   ],
+   "note": "Runs the File menu’s Close command.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_file_category_c.html",
+   "official": true
+  },
+  "new_project": {
+   "keys": [
+    "Ctrl+N"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_file_category_c.html",
+   "official": true
+  },
+  "open_project": {
+   "keys": [
+    "Ctrl+O"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_file_category_c.html",
+   "official": true
+  },
+  "save": {
+   "keys": [
+    "Ctrl+S"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_file_category_c.html",
+   "official": true
+  },
+  "save_as": {
+   "keys": [
+    "Ctrl+Shift+S"
+   ],
+   "note": "",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_file_category_c.html",
+   "official": true
+  },
+  "export_or_render": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "preferences": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "find_or_search": {
+   "keys": [
+    "Ctrl+F"
+   ],
+   "note": "Finds a track in the Project window or a channel in MixConsole.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  "show_all_commands": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "computer_keyboard_as_piano_on_off": {
+   "keys": [
+    "Alt+K"
+   ],
+   "note": "Toggles the On-Screen Keyboard. Most other shortcuts are reserved for playing while it is open.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_default_c.html?contentId=0edvKH9F9924PN13KFm9kg",
+   "official": true
+  },
+  "computer_keyboard_octave_down": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "computer_keyboard_octave_up": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "wheel_plain": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "wheel_ctrl": {
+   "keys": [
+    "Ctrl+Wheel"
+   ],
+   "note": "Changes horizontal zoom over the Project window event display.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/project_window/project_window_zooming_c.html",
+   "official": true
+  },
+  "wheel_shift": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "wheel_alt": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "wheel_ctrl_shift": {
+   "keys": [
+    "Ctrl+Shift+Wheel"
+   ],
+   "note": "Changes vertical zoom over the Project window event display.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/project_window/project_window_zooming_c.html",
+   "official": true
+  },
+  "wheel_ctrl_alt": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "drag_fine_adjust": {
+   "keys": null,
+   "note": "not found",
+   "from": null,
+   "official": null
+  },
+  "drag_copy": {
+   "keys": [
+    "Alt+Drag"
+   ],
+   "note": "Copies an event or part as you drag it in the Project window.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/preferences/preferences_editing_tool_modifiers_r.html",
+   "official": true
+  },
+  "drag_ignore_snap": {
+   "keys": [
+    "Ctrl+Drag"
+   ],
+   "note": "Hold Ctrl while dragging an object’s resize handle to bypass Snap.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/preferences/preferences_editing_tool_modifiers_r.html",
+   "official": true
+  }
+ },
+ "more": [
+  {
+   "does": "Set both locators around the selection",
+   "keys": [
+    "P"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  {
+   "does": "Audition the selected range",
+   "keys": [
+    "Alt+Space"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  {
+   "does": "Audition the selection in solo",
+   "keys": [
+    "Ctrl+Alt+Space"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  {
+   "does": "Move the selection to the playhead",
+   "keys": [
+    "Ctrl+L"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Paste at the original timeline position",
+   "keys": [
+    "Alt+V"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Paste with positions relative to the playhead",
+   "keys": [
+    "Shift+V"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Insert silence at the selected range",
+   "keys": [
+    "Ctrl+Shift+E"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Remove the selected time span",
+   "keys": [
+    "Shift+Backspace"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Cut the selection along with its time span",
+   "keys": [
+    "Ctrl+Shift+X"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Paste with a time insertion",
+   "keys": [
+    "Ctrl+Shift+V"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Split at both range boundaries",
+   "keys": [
+    "Shift+X"
+   ],
+   "where": "Project window with a range selection",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Reverse which objects are selected",
+   "keys": [
+    "Ctrl+Alt+I"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Toggle editing across tracks in a folder",
+   "keys": [
+    "K"
+   ],
+   "where": "Project window with relevant tracks selected",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Lock the selected events",
+   "keys": [
+    "Ctrl+Shift+L"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Unlock the selected events",
+   "keys": [
+    "Ctrl+Shift+U"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Adjust track height with the track zoom controls",
+   "keys": [
+    "Ctrl+Down Arrow",
+    "Ctrl+Up Arrow"
+   ],
+   "where": "Project window. Down increases and Up decreases.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_zoom_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Fit an event in view",
+   "keys": [
+    "Shift+E"
+   ],
+   "where": "Project window with an event selected",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_zoom_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Make waveforms taller or shorter",
+   "keys": [
+    "Alt+H",
+    "Alt+G"
+   ],
+   "where": "Audio waveform display. H increases and G decreases.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_zoom_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Toggle automatic timeline scrolling",
+   "keys": [
+    "F"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Toggle the stationary playhead option",
+   "keys": [
+    "Alt+C"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Jump to the next or prior event",
+   "keys": [
+    "N",
+    "B"
+   ],
+   "where": "Project window. N goes forward and B goes back.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  {
+   "does": "Jump to the next or prior marker",
+   "keys": [
+    "Shift+N",
+    "Shift+B"
+   ],
+   "where": "Project window. N goes forward and B goes back.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  {
+   "does": "Jump to the next or prior hitpoint",
+   "keys": [
+    "Alt+N",
+    "Alt+B"
+   ],
+   "where": "Project window. N goes forward and B goes back.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  {
+   "does": "Jump to the left or right locator",
+   "keys": [
+    "Numpad 1",
+    "Numpad 2"
+   ],
+   "where": "Transport controls. 1 goes left and 2 goes right.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  {
+   "does": "Set either locator at the playhead",
+   "keys": [
+    "Ctrl+Numpad 1",
+    "Ctrl+Numpad 2"
+   ],
+   "where": "Transport controls. 1 sets the left and 2 sets the right.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  {
+   "does": "Move the playhead by one nudge step",
+   "keys": [
+    "Ctrl+Numpad -",
+    "Ctrl+Numpad +"
+   ],
+   "where": "Transport controls. Minus moves left and plus moves right.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  {
+   "does": "Toggle automatic punch-in or punch-out",
+   "keys": [
+    "I",
+    "O"
+   ],
+   "where": "Transport controls. I toggles punch-in and O toggles punch-out.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  {
+   "does": "Enter a tempo value",
+   "keys": [
+    "Shift+T"
+   ],
+   "where": "Transport controls",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_edit_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Start playback",
+   "keys": [
+    "Enter"
+   ],
+   "where": "Transport controls",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_transport_category_c.html?contentId=FoiCucvCEjFNk_qdlOLHZQ",
+   "official": true
+  },
+  {
+   "does": "Show or hide the floating Transport panel",
+   "keys": [
+    "F2"
+   ],
+   "where": "While the On-Screen Keyboard is open",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_default_c.html?contentId=0edvKH9F9924PN13KFm9kg",
+   "official": true
+  },
+  {
+   "does": "Save to a new project version",
+   "keys": [
+    "Ctrl+Alt+S"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_file_category_c.html",
+   "official": true
+  },
+  {
+   "does": "Make a linked copy of a part",
+   "keys": [
+    "Alt+Shift+Drag"
+   ],
+   "where": "Project window",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/preferences/preferences_editing_tool_modifiers_r.html",
+   "official": true
+  },
+  {
+   "does": "Move the contents within an event",
+   "keys": [
+    "Ctrl+Alt+Drag"
+   ],
+   "where": "Project window with the Object Selection tool",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/preferences/preferences_editing_tool_modifiers_r.html",
+   "official": true
+  },
+  {
+   "does": "Limit a move to one direction",
+   "keys": [
+    "Ctrl+Drag"
+   ],
+   "where": "Project window when moving an event or part",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/preferences/preferences_editing_tool_modifiers_r.html",
+   "official": true
+  },
+  {
+   "does": "Stretch audio while resizing an event",
+   "keys": [
+    "Ctrl+Alt+Drag"
+   ],
+   "where": "Project window when dragging a resize handle",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/preferences/preferences_editing_tool_modifiers_r.html",
+   "official": true
+  },
+  {
+   "does": "Jump to the top or bottom track",
+   "keys": [
+    "Home",
+    "End"
+   ],
+   "where": "Project window track list. Home selects the top and End selects the bottom.",
+   "from": "https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/key_commands/key_commands_navigate_category_c.html",
+   "official": true
+  }
+ ]
+}

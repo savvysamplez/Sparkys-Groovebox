@@ -8,6 +8,11 @@ installs from one `setup.exe`.
 - Drop in folders of songs, with folders inside them. They show straight away.
 - Beats are found in the background, songs that are playing or queued first. The
   results are kept, so only new and changed songs are ever done again.
+- On a slow PC, pause that with the button under the queue, or **Find BPMs by itself** in Options. Songs you play
+  still get done, and so do any you select, right-click and choose **Find BPMs** for.
+- **Remove duplicates** finds every song you have more than once and takes the extra ones out, with one question for
+  all of them. You can look through them first, and click a song to keep or remove it. Its button is above the song
+  list, and it's in Options and on right-click for songs and lists too. One of each always stays, and no files are deleted.
 - Each song mixes into the next. **Mix now** brings the next mix forward, and **Skip**
   changes song at once.
 - Your own lists, search, sorting, and a queue you can drag into order.
@@ -31,6 +36,11 @@ installs from one `setup.exe`.
   the outside edge and works its way in, and can be picked up and put down somewhere else.
   Songs take turns on the two, and can be dropped on either.
 - **Zoom** in and out of the waveform with the mouse wheel, or the buttons beside it.
+- **Make everything in a window bigger or smaller** with **Ctrl and the mouse wheel**, or **Ctrl** with **+** and **-**.
+  **Ctrl+0** puts it back. Each window remembers its own.
+- **Choose your own keys** in Options, under **Keyboard shortcuts**. Start from the usual keys of Bitwig, Ableton Live,
+  Reaper or Cubase if you know those, and change any you like. All of them are in [keyboard shortcuts](docs/keyboard-shortcuts.md).
+- **Turn the mouse wheel over any knob or slider** to change it, and hold **Shift** to go slowly. **Double-click** one to put it back.
 - **Grab** takes the last part of whatever just played, so there's no need to press record
   first. Drag the ends to the part you want, which catch on the beat when they're close to it, then repeat it, turn
   it round, fade it, or change its speed or volume. It works on your songs, and on your browser
@@ -48,6 +58,9 @@ installs from one `setup.exe`.
   give it the whole window. Do it again, or press **Esc**, to go back.
 - **Drag the small bars** between areas to make them bigger or smaller. Double-click a bar to put it
   back. The arrows beside Library and Queue fold them away.
+- **The sampler, studio, 18-band equaliser, effects and queue can each have a window of their own**, for
+  another screen. The button is beside the one that makes them bigger. Samples can be dragged from one
+  window to another. **Three screens**, in Layouts, sets out the studio, sampler and visuals in one go.
 - **Layouts** (in the Menu) has some ready to use, and Back to normal. **Save this layout** keeps
   your own under a name.
 - **Sixteen pads**, in banks A and B, play what you've saved over the music. Click them, or press **1** to
@@ -61,11 +74,29 @@ installs from one `setup.exe`.
 - **The sampler has four layouts** in the Layouts menu, with sliders or knobs, and a choice of colours.
   It fills the window until you press **Esc**.
 - **Studio** is for making something new out of your samples. Drag them on to the tracks, where they
-  catch on the beat and follow the tempo. Drag a sample's right edge and it goes round again. **Play**
+  catch on the beat and follow the tempo, or below the tracks for a new one. **Play**
   loops it while you change it, and **Finish** makes it a song in your library, or a new sample.
+- **Drag from the sampler to the studio**: any of My samples, a pad (drag off its edge), or what you're cutting
+  (the dotted button beside Save). With both in one window, a **Studio** strip shows along the top while you drag.
+  Let go on it to put the sample on a track, or wait there and the studio opens for you to choose the spot.
+  Samples aren't copied or converted: the studio plays the part you chose from the same file.
   What you make is called a groove, and **Save** keeps it to change later.
-- In the studio, **Delete** takes a sample off, **Ctrl+D** puts another after it, **Ctrl+Z** undoes,
-  and the arrow keys move it. Shift and Ctrl go slowly, as they do in the sampler.
+- **Snap to** in the studio chooses where samples can land: 1 bar, 1/2, 1/4 (a beat), 1/8, 1/16, 1/32, triplets, or anywhere.
+  **Sample edges too**, in the same menu, lets samples catch on each other as well.
+  Hold **Shift** or **Ctrl** while dragging to ignore both once. A line shows the bar and beat before you let go.
+- **Trim a sample in the studio** by dragging either edge. Pull the right edge past the end and it goes round again.
+- **Loop just a part**: drag along the thin strip over the bar numbers. Drag the blue bar's ends or its middle to change it,
+  or double-click it to go round all of it again. **Finish** always saves the whole groove.
+- **Pick several samples** with **Shift** and a click, or **Ctrl+A** for all of them. Then they move, copy and delete together.
+- **When samples overlap on a track, the newest one plays.** Stripes show what's under it, which comes back when you
+  move the top one away. To hear both, use two tracks.
+- **Tracks have names**: click on one to change it. **Each sample has its own colour**, the same in the studio and in
+  My samples. Right-click a sample to choose another.
+- In the studio, **Delete** takes a sample off, **Ctrl+D** puts another after it, **Ctrl+Z** undoes
+  and **Ctrl+Y** redoes, and the arrow keys move it. Shift and Ctrl go slowly, as they do in the sampler.
+- **Click on a sample in the studio and press Ctrl+E to split it there.** The halves sound just as they did until
+  you move one. **Ctrl+C**, **Ctrl+X** and **Ctrl+V** copy, cut and paste, at the dashed line where you last
+  clicked. They're all in the right-click menu too.
 - **Presets**, beside the bands, has nine standard settings such as Bass boost and Clear voices.
   **Save this one** keeps your own under a name.
 - **18 bands**, under the equaliser, opens a bigger one for shaping the sound exactly. The five
@@ -78,11 +109,19 @@ installs from one `setup.exe`.
   music carries on. It's for effects, not instruments, and none come with the Groovebox.
 - **Options** (in the Menu) has choices such as hiding the arm, and how much a grab
   takes: from 30 seconds to 2 minutes.
+- **Size of writing and buttons**, in Options: they grow as you make a window bigger, so they're easy to
+  read on a TV. Choose how much, or always have the size you like.
 - **Theme**, at the top of Options, changes how the whole app looks. Pick one of seven, or make your own
   from three colours and three sliders: contrast, colour and corners. **Every colour** has the rest.
   Writing is kept easy to read. Save yours under a name, or open one that a friend has sent you.
-- **Visuals** opens a window of Milkdrop visuals that move to the music. There are 51
-  built in, and you can drop in your own `.milk` files.
+- **Visuals** opens a window of Milkdrop visuals that move to the music. There are 828
+  built in, sorted into 13 categories. **Which visuals**, or a right-click, picks one of those, such as
+  Fractal or Hypnotic, or shows them all. You can drop in your own `.milk` files too.
+  A right-click also sets how long each one stays, from 30 seconds to the whole song.
+- **Groovebox originals** are 110 of our own, all done up as a 90s rave, with lasers, kaleidoscopes
+  and everything jumping to the beat: spaceships coming in to land, bouncing blocks and balls,
+  a moon with teeth, a clock inside a clock, and 20 tunnels to fly down.
+- **Groovebox fractals** are 20 more of ours that you fall into, deeper and deeper.
 - **Make a visual** lets you build your own with sliders while the music plays. Start from
   a look, press **+** on others to work them in, or press **Surprise me**. It thinks up a
   name for you, and you can sort what you make into categories.
@@ -129,12 +168,15 @@ in **Options**.
 
 ## Good to know
 
-- MP3, FLAC, OGG, M4A/AAC, WAV and AIFF files play. WMA and Opus files don't.
+- MP3, WAV, AIFF, FLAC, M4A (AAC and Apple Lossless), OGG, Opus, WMA, CAF, MP2, MKA, WavPack and Monkey's Audio (APE)
+  files all open, as songs, in the sampler and in the studio. WMA needs Windows' own decoder, which its "N" editions
+  only have once Microsoft's Media Feature Pack is added. Musepack, DSD and copy-protected files don't open.
 - Songs longer than 20 minutes are listed but don't play, as whole songs are held in
   memory. Only the song playing and the next one, or those on the two DJ decks, are ever loaded.
-- Finding beats takes about 15 seconds a song on a 2022 laptop, so a very big library
-  takes hours. It carries on where it left off, and nothing has to wait for it: a song
-  whose beats aren't known yet fades in and out instead.
+- Finding beats takes about 3 seconds a song on a 2022 laptop when it keeps one steady tempo, as most electronic
+  music does. It listens to a few short parts and works out the rest. Songs played by hand, or that change, are
+  listened to all through, which takes 10 to 15 seconds. It carries on where it left off, and nothing has to wait
+  for it: a song whose beats aren't known yet fades in and out instead.
 - Visuals open in their own window, which can be dragged to another screen such as a TV.
   **F11**, **F** or a double-click fills that screen and goes back, **N** shows the next one,
   and a right-click or **F2** opens the options. Milkdrop files that can't be converted are skipped. MilkDrop 3's `.milk2`

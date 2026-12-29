@@ -202,3 +202,43 @@ fn the_user_moves_and_stretches_a_fade() {
     rig.wait_playing(ids[2]);
     assert!(rig.longest_gap() < 0.35);
 }
+
+#[test]
+fn beats_wait_while_paused_except_for_songs_that_are_asked_for() {
+    let scratch = Scratch::new("paused");
+    let music = scratch.0.join("Music");
+    for i in 0..4 {
+        write_song(&music.join(format!("{i}.wav")), 118.0 + i as f64, 40, 55.0);
+    }
+    let database = scratch.0.join("library.db");
+    let mut rig = Rig::new(&database);
+    rig.finder.pause(true).unwrap();
+    rig.library.add(&[music]).unwrap();
+    rig.finder.wake();
+    let ids = rig.order();
+    let checked = |rig: &Rig| rig.library.songs().unwrap().iter().filter(|s| s.checked).map(|s| s.id).collect::<Vec<_>>();
+    sleep(Duration::from_secs(3));
+    assert!(checked(&rig).is_empty(), "nothing is done by itself, even though the songs are in the playing order");
+
+    rig.finder.ask(&[ids[2]]).unwrap();
+    rig.play_until("the one that was asked for", |_| rig_done(&database, 1));
+    sleep(Duration::from_secs(2));
+    assert_eq!(checked(&rig), [ids[2]]);
+    assert_eq!(rig.finder.state().unwrap().asked, 0);
+
+    // One that's played needs its beats, and so does the one that comes after it.
+    rig.slowly = true; // or they could be over before a busy PC has found them
+    rig.desk.ask(Ask::Play(ids[0]));
+    rig.play_until("the ones that are playing", |_| rig_done(&database, 3));
+    rig.finder.stop();
+    let rig = Rig::new(&database);
+    assert!(rig.finder.state().unwrap().paused, "it's still paused after a restart");
+    rig.finder.pause(false).unwrap();
+    rig.find_all_beats();
+    assert_eq!(checked(&rig).len(), 4);
+}
+
+/// Whether this many songs have had their beats found.
+fn rig_done(database: &std::path::Path, count: i64) -> bool {
+    groovebox_player::library::Library::open(database).unwrap().progress().unwrap().done >= count
+}

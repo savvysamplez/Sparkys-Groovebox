@@ -5,11 +5,18 @@ import { madeBy } from "./create";
 import { engine } from "./engine";
 import { convertMilk } from "./milk";
 import { pictureText } from "./pictures";
-import builtIn from "./visuals.json";
+import { BUILT_IN, OURS } from "./builtIn";
 
-export type Source = "all" | "mine" | "builtIn";
-/** The number of a built-in visual, or where one of the user's own is. */
-type Pick = number | string;
+/** All of them, only the user's, only the built-in ones, or one category of those. */
+export type Source = "all" | "mine" | "builtIn" | `built:${string}`;
+/** Where one of the user's own is, or for a built-in one its category and number. */
+type Pick = string | { set: string; at: number };
+type BuiltIn = { name: string; preset: Preset };
+
+/** The built-in visuals, a file for each category. Each is only loaded once something in it comes up. */
+const SETS = import.meta.glob<BuiltIn[]>("./visuals/*.json", { import: "default" });
+/** Every built-in one has the same `Pick` each time, so they can be told apart. */
+const picks = new Map(BUILT_IN.map(({ id, count }) => [id, Array.from({ length: count }, (_, at) => ({ set: id, at }))]));
 
 /** Drawing any bigger than this is hard work for a laptop, and hardly looks different. */
 const MOST_PIXELS = 1600 * 900;
@@ -39,6 +46,7 @@ export class Show {
   private choosing = 0;
   private loading: Promise<unknown> = Promise.resolve();
   private showing: Pick | null = null;
+  private faded: HTMLCanvasElement | null = null;
   private waiting: Pick[] = [];
   private broken = new Set<Pick>();
   private mine: string[] = [];
@@ -167,8 +175,8 @@ export class Show {
   private pick(): Pick | undefined {
     if (this.waiting.length === 0) {
       const all: Pick[] = [];
-      if (this.source !== "builtIn") all.push(...this.mine);
-      if (this.source !== "mine" || this.mine.length === 0) all.push(...builtIn.keys());
+      if (this.source === "all" || this.source === "mine") all.push(...this.mine);
+      for (const [id, set] of picks) if (this.source === `built:${id}` || this.source === "all" || this.source === "builtIn" || (this.source === "mine" && this.mine.length === 0)) all.push(...set);
       const good = all.filter((p) => !this.broken.has(p));
       this.waiting = good.length > 1 ? good.filter((p) => p !== this.showing) : good;
       for (let i = this.waiting.length - 1; i > 0; i--) {
@@ -198,20 +206,24 @@ export class Show {
       }
       try {
         const text = typeof pick === "string" ? await engine.visual(pick) : "";
-        const preset = typeof pick === "number" ? (builtIn[pick].preset as unknown as Preset) : await this.ready(text);
+        const own = typeof pick === "string" ? null : (await SETS[`./visuals/${pick.set}.json`]())[pick.at];
+        const preset = own ? own.preset : await this.ready(text);
         if (overtaken()) return;
         // One at a time, so it's clear which one a problem belongs to.
         const load = this.loading.then(() => {
           if (overtaken()) return;
           this.failed = false;
-          return this.drawer.loadPreset(preset, blend);
+          // Ours draw in their own way, which doesn't blend with the others, so one picture fades into the next instead.
+          const fades = blend > 0 && [pick, this.showing].some((p) => p !== null && typeof p !== "string" && OURS.includes(p.set));
+          if (fades) this.fade(blend);
+          return this.drawer.loadPreset(preset, fades ? 0 : blend);
         });
         this.loading = load.catch(() => {});
         await load;
         if (overtaken()) return;
         if (!this.failed) {
           this.showing = pick;
-          this.onShowing(typeof pick === "number" ? builtIn[pick].name : fileName(pick), madeBy(text));
+          this.onShowing(own ? own.name : fileName(pick as string), madeBy(text));
           return;
         }
       } catch {
@@ -222,8 +234,29 @@ export class Show {
     }
   }
 
+  /** Leaves what's on the screen now on top, and lets it fade away. */
+  private fade(seconds: number) {
+    this.draw(); // it can only be copied straight after it's drawn
+    const old = document.createElement("canvas");
+    old.width = this.canvas.width;
+    old.height = this.canvas.height;
+    old.getContext("2d")!.drawImage(this.canvas, 0, 0);
+    old.className = "fading";
+    this.faded?.remove();
+    this.faded = old;
+    this.canvas.after(old);
+    // The new one can take a moment to get ready, and the fade waits for its first picture.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const going = old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: Math.min(seconds, 1.5) * 1000, easing: "ease-in-out", fill: "forwards" });
+        void going.finished.then(() => old.remove(), () => old.remove());
+      }),
+    );
+  }
+
   stop() {
     this.stopped = true;
+    this.faded?.remove();
     cancelAnimationFrame(this.timer);
     this.drawer.loseGLContext();
   }

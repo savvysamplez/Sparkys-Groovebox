@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addCut, cutsOnPads, evenCuts, fillPads, freePads, numberPads, padOf, PADS, piecesOf, plainPad, unfillPads } from "../src/chops.ts";
+import { addCut, cutOfPad, cutOfWork, cutsOnPads, evenCuts, fillPads, freePads, numberPads, padOf, PADS, padExtras, piecesOf, plainPad, unfillPads, WHOLE } from "../src/chops.ts";
 import type { Edit, Pad } from "../src/engine.ts";
 import { colourOf, controlsOf, LOOK, SIXTEEN, withControls } from "../src/look.ts";
 import { LETTERS, makeHands, padOfKey } from "../src/press.ts";
@@ -126,4 +126,24 @@ test("a pad is always let go, after it was pressed", async () => {
   hands.up("Digit5");
   await settle();
   assert.ok(!log.includes("release 5 null"), "it plays to its end");
+});
+
+test("a pad goes to the studio as part of its file", () => {
+  assert.equal(cutOfPad(plainPad("a.flac")), undefined);
+  assert.deepEqual(cutOfPad({ ...plainPad("a.flac"), part: [1, 2], volume: 0.5 }), { from: 1, to: 2, reverse: false, speed: 1, fade: 0, gain: 0.5 });
+  assert.deepEqual(cutOfPad({ ...plainPad("a.flac"), reverse: true }), { from: 0, to: WHOLE, reverse: true, speed: 1, fade: 0, gain: 1 });
+  assert.deepEqual([padExtras(plainPad("a")), padExtras({ ...plainPad("a"), pitch: 2 })], [false, true]);
+});
+
+test("what's open in the sampler plays from its own file, unless it has to be saved", () => {
+  const whole = { edit: { ...edit, from: 0, to: 10 }, gain: 1 };
+  assert.equal(cutOfWork(null, edit, 1), null, "it was only grabbed");
+  assert.equal(cutOfWork(whole, { ...whole.edit }, 1), undefined, "it's just the file");
+  const changed = { from: 2, to: 6, reverse: true, speed: 1.2, fade: 0.5 };
+  assert.deepEqual(cutOfWork(whole, changed, 0.8), { ...changed, gain: 0.8 });
+  // It was saved from 2 to 6, so the file starts at 2.
+  const saved = { edit, gain: 1 };
+  assert.deepEqual(cutOfWork(saved, { ...edit, from: 3 }, 1), { ...edit, from: 1, to: 4, gain: 1 });
+  assert.equal(cutOfWork(saved, { ...edit, from: 1 }, 1), null, "that isn't in the file");
+  assert.equal(cutOfWork({ edit: changed, gain: 1 }, { ...changed, speed: 1 }, 1), null, "the file has the old speed in it");
 });

@@ -1,9 +1,13 @@
+import type { Copy, Swap } from "./copies";
+import type { Keys } from "./actions";
+import type { Writing } from "./bigness";
 import { invoke } from "@tauri-apps/api/core";
 import type { Look } from "./look";
 import type { Theme } from "./theme";
+import type { Step } from "./groove";
 import type { Grid } from "./snippet";
 import type { Order } from "./plugins";
-import type { SavedLayout } from "./layouts";
+import type { Area, SavedLayout } from "./layouts";
 import type { Preset, Reach } from "./shaping.ts";
 import type { Source } from "./show";
 import type { Mixer, Side, SideNow } from "./mixer";
@@ -79,7 +83,7 @@ export type Sort = { column: Column; down: boolean } | null;
 /** `null` is All songs. */
 export type ListId = number | null;
 /** `sites` are ones the user added themselves, and `grab` is how many seconds a grab takes. */
-export type View = { list: ListId; source: ListId; sort: Sort; visuals?: Watch; names?: boolean; sites?: Site[]; turntables?: boolean; arm?: boolean; grab?: number; grid?: Grid; layout?: Layout; layouts?: SavedLayout[]; snap?: Grid; reach?: Reach; presets?: Preset[]; plugins?: Order; sampler?: Look; padKeys?: boolean; theme?: Theme; /** A theme that has been changed and not saved yet. */ themeDraft?: Theme | null };
+export type View = { list: ListId; source: ListId; sort: Sort; visuals?: Watch; names?: boolean; /** How many seconds each visual stays, or 0 for the whole song. */ stay?: number; sites?: Site[]; turntables?: boolean; arm?: boolean; grab?: number; grid?: Grid; layout?: Layout; layouts?: SavedLayout[]; snap?: Step; /** Whether samples in the studio catch on each other as well. */ edges?: boolean; reach?: Reach; presets?: Preset[]; plugins?: Order; sampler?: Look; padKeys?: boolean; writing?: Writing; keys?: Keys; theme?: Theme; /** A theme that has been changed and not saved yet. */ themeDraft?: Theme | null };
 /** Areas the user has made bigger or smaller, in pixels. The others look after themselves. */
 export type Sizes = { turntables?: number; samplerTurntables?: number; wave?: number; bigWave?: number; left?: number; right?: number };
 export type Layout = { sizes: Sizes; folded: ("left" | "right")[] };
@@ -90,7 +94,9 @@ export type Plan = {
   beats: number;
   levels: number[];
   looped: boolean;
-  parts: { path: string; speed: number; track: number; at: number; long: number; every: number }[];
+  /** The only part that goes round. */
+  around?: [from: number, to: number];
+  parts: { path: string; speed: number; track: number; at: number; long: number; every: number; skip: number; cut?: Cut }[];
 };
 /** What the studio knows of a sample. There's no tempo if it was saved without its beats. */
 export type SampleSound = { seconds: number; bpm: number | null; picture: number[] };
@@ -127,7 +133,7 @@ type EffectsTurn =
   | { do: "move"; key: number; to: number }
   | { do: "switch"; key: number; on: boolean }
   | { do: "save" | "use" | "forget"; name: string };
-/** Which visuals to watch: one of these, or a category of the user's own. */
+/** Which visuals to watch: one of these, or a category of the user's own. The built-in categories are in `Source`. */
 export type Watch = Source | `in:${string}`;
 /** A visual in the My Visuals folder. */
 export type Made = { path: string; name: string; category: string; by: string; look: string | null };
@@ -162,7 +168,10 @@ export type Taken = { id: number; seconds: number };
 export type Rhythm = { times: number[]; bars: boolean[]; bpm: number };
 /** What to do to it, in seconds. */
 export type Edit = { from: number; to: number; reverse: boolean; speed: number; fade: number };
-export type Progress = { done: number; total: number };
+/** What's done to a file as it plays, which leaves the file alone. */
+export type Cut = Edit & { gain: number };
+/** How finding beats is going. While it's `paused`, only songs that are playing, next or `asked` for are done. */
+export type Progress = { done: number; total: number; paused: boolean; asked: number };
 
 export type Everything = {
   songs: Song[];
@@ -175,7 +184,11 @@ export type Everything = {
   outside: Outside;
   cable: Cable;
   effects: EffectsNow;
+  /** The areas that have a window of their own now, and the visuals if they're open. */
+  open: string[];
 };
+/** Something that another window changed. */
+export type Shared<T> = { from: string; value: T };
 
 type Press =
   | { do: "play"; song: number }
@@ -231,6 +244,13 @@ export const engine = {
   creating: (on: boolean) => invoke<void>("creating", { on }),
   position: () => invoke<[number, number]>("position"),
   addSongs: (paths: string[]) => invoke<{ new: number; already: number; unsupported: number; songs: number[] }>("add_songs", { paths }),
+  /** Songs that are in the library more than once, the best of each first. With some songs, only the ones like those. */
+  copies: (songs: number[] = []) => invoke<Copy[][]>("copies", { songs }),
+  /** Takes out copies, and gives back how many went. The ones that are kept take their places in lists. */
+  removeCopies: (swaps: Swap[]) => invoke<number>("remove_copies", { swaps }),
+  /** Finds the beats of these before any others. */
+  findBeats: (songs: number[]) => invoke<void>("find_beats", { songs }),
+  pauseBeats: (paused: boolean) => invoke<void>("pause_beats", { paused }),
   removeSongs: (songs: number[]) => invoke<void>("remove_songs", { songs }),
   changeList: (change: ListChange) => invoke<List[]>("change_list", { change }),
   fixBeat: (song: number, nudge: number, barShift: number) => invoke<void>("fix_beat", { song, nudge, barShift }),
@@ -241,7 +261,14 @@ export const engine = {
   /** Adds places to look for the user's own Milkdrop files, and gives back everything of theirs. */
   visuals: (add: string[] = []) => invoke<MyVisuals>("visuals", { add }),
   /** Opens the visuals' own window, or brings it forward. */
-  openVisuals: () => invoke<void>("open_visuals"),
+  openVisuals: (spread = false) => invoke<void>("open_visuals", { spread }),
+  /** Gives an area a window of its own, or brings that forward. With `spread`, it fills a screen the others aren't on. */
+  openArea: (area: Area, spread = false) => invoke<void>("open_area", { area, spread }),
+  /** Keeps what an area is in the middle of, for the next window that shows it. */
+  shelve: (area: Area, value: unknown) => invoke<void>("shelve", { area, value }),
+  shelved: (area: Area) => invoke<unknown>("shelved", { area }),
+  /** Something is being dragged outside this window, or was let go of there. It comes to the others as "carried". */
+  carry: (what: unknown, drop: boolean) => invoke<void>("carry", { what, drop }),
   openMaths: () => invoke<void>("open_maths"),
   forgetVisuals: () => invoke<void>("forget_visuals"),
   visual: (path: string) => invoke<string>("visual", { path }),
@@ -285,7 +312,7 @@ export const engine = {
   /** What the studio was working on last. */
   studioLast: () => invoke<unknown>("studio_last"),
   keepStudio: (piece: unknown) => invoke<void>("keep_studio", { piece }),
-  studioSound: (path: string) => invoke<SampleSound>("studio_sound", { path }),
+  studioSound: (path: string, cut?: Cut) => invoke<SampleSound>("studio_sound", { path, cut: cut ?? null }),
   /** If it's playing already, it carries on from the same beat. */
   setStudio: (plan: Plan) => invoke<void>("set_studio", { plan }),
   /** Plays from a time in seconds, or stops. */
@@ -308,7 +335,8 @@ export const engine = {
   openTheme: (path: string) => invoke<string>("open_theme", { path }),
   deleteTheme: (path: string) => invoke<void>("delete_theme", { path }),
   openMyThemes: () => invoke<void>("open_my_themes"),
-  saveView: (view: View) => invoke<void>("save_view", { view }),
+  /** Changes only these, as another window may have changed the rest. */
+  changeView: (part: Partial<View>) => invoke<void>("change_view", { part }),
 };
 
 export function clock(seconds: number) {
@@ -316,5 +344,5 @@ export function clock(seconds: number) {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
-export const plural = (count: number, thing: string) =>
-  `${count.toLocaleString("en-GB")} ${thing}${count === 1 ? "" : "s"}`;
+export const plural = (count: number, thing: string, things = `${thing}s`) =>
+  `${count.toLocaleString("en-GB")} ${count === 1 ? thing : things}`;

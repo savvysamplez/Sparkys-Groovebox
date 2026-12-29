@@ -88,7 +88,7 @@ impl Song {
     }
 
     pub fn find_beats(&mut self, analyser: &mut Analyser) -> Result<()> {
-        self.beats = analyser.beats(&self.frames)?;
+        self.beats = analyser.beats(&self.frames, self.starts, self.ends)?;
         Ok(())
     }
 

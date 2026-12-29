@@ -23,7 +23,7 @@ tauri-plugin-dialog = "2.9"
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Media", "Media_Control", "Win32_Foundation", "Win32_System_WinRT"] }
+windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Media", "Media_Control", "Win32_Foundation", "Win32_System_WinRT", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 lto = "thin"
@@ -32,3 +32,7 @@ strip = true
 # Beat analysis is unusably slow without optimisation, so dev builds optimise too.
 [profile.dev]
 opt-level = 2
+
+# It relies on numbers wrapping round, as they do in the finished app.
+[profile.dev.package.opus-decoder]
+overflow-checks = false

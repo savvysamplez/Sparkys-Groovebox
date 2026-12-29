@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<title>Studio timeline design</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:30px 34px;width:1600px;background:#08090b;color:#eef0f4;font:15px/1.4 "Segoe UI",sans-serif}
+h1{margin:0;font-size:28px}h2{margin:0 0 2px;font-size:18px}p{margin:0;color:#b0b7c4}
+.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.app{margin:18px 0 16px;padding:14px 18px 18px;background:#111317;border:1px solid #2f333a;border-radius:10px}
+.top,.tools{display:flex;align-items:center;gap:8px}.top{margin-bottom:12px}.top b{font-size:20px;margin-right:10px}.top small{color:#b0b7c4;margin-right:auto}
+.bt{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 13px;background:#292c33;border:1px solid #494d55;border-radius:5px;font-weight:600}
+.bt.main{background:#eef0f4;color:#111317}
+.tools{gap:18px;margin-bottom:14px}.tools span{display:inline-flex;align-items:center;gap:8px}
+.sw{width:34px;height:18px;border-radius:9px;background:#7cbcff;position:relative}.sw:after{content:"";position:absolute;right:2px;top:2px;width:14px;height:14px;border-radius:7px;background:#111317}
+.line{display:grid;grid-template-columns:190px 1fr;gap:10px;position:relative}
+.hd{height:74px;margin-bottom:4px;padding:9px 10px 8px 14px;background:#1a1d23;border-left:5px solid var(--c);border-radius:4px}
+.hd>div:first-child{display:flex;align-items:center;justify-content:space-between;height:26px}.hd b{font-size:15px}
+.vol{height:4px;margin-top:12px;border-radius:2px;background:linear-gradient(90deg,#b0b7c4 var(--v),#373a42 var(--v));position:relative}.vol:after{content:"";position:absolute;left:var(--v);top:-5px;width:14px;height:14px;margin-left:-7px;border-radius:7px;background:#eef0f4}
+.new{height:74px;display:flex;align-items:center;gap:8px;padding-left:16px;color:#b0b7c4;border:1px dashed #555a62;border-radius:4px}
+.lanes{position:relative;background:#0e1013;border-radius:4px}
+.rule{position:relative;height:36px;margin-bottom:4px;background:#1a1d23;border-radius:4px 4px 0 0}
+.rule i{position:absolute;top:14px;bottom:0;padding-left:5px;border-left:1px solid #6c727b;color:#b0b7c4;font:12px/20px "Segoe UI"}
+.brace{position:absolute;top:0;height:13px;background:#7cbcff;border-radius:3px}.brace:before,.brace:after{content:"";position:absolute;top:2px;bottom:2px;width:3px;background:#111317;border-radius:1px}.brace:before{left:4px}.brace:after{right:4px}
+.lit{position:absolute;top:36px;bottom:0;background:#7cbcff12;border:solid #7cbcff66;border-width:0 1px}
+.ln{position:relative;height:74px;margin-bottom:4px;border-top:1px solid #353940;background:repeating-linear-gradient(90deg,#ffffff3c 0 1px,transparent 1px var(--bar)),repeating-linear-gradient(90deg,#ffffff16 0 1px,transparent 1px calc(var(--bar)/4))}
+.cl{position:absolute;top:3px;bottom:2px;overflow:hidden;border:1px solid var(--c);border-radius:4px;background:color-mix(in srgb,var(--c) 27%,#111317)}
+.cl b{position:absolute;z-index:1;left:0;top:0;padding:0 7px;font-size:12.5px;line-height:18px;white-space:nowrap}
+.cl svg.wv{position:absolute;left:0;top:18px;width:100%;height:calc(100% - 20px);fill:var(--c)}
+.cl.pick{border-color:#fff;box-shadow:0 0 0 1.5px #fff}
+.cl.ghost{border:2px dashed var(--c);opacity:.85}
+.cl.up{bottom:15px;box-shadow:0 2px 8px #000}
+.under{position:absolute;bottom:2px;height:12px;border:1px solid var(--c);border-top:0;border-radius:0 0 4px 4px;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 45%,#111317) 0 4px,#111317 4px 8px)}
+.grip{position:absolute;z-index:2;top:50%;width:4px;height:26px;margin-top:-13px;border:solid #fff;border-width:0 2px;box-sizing:content-box;width:2px}
+.play{position:absolute;top:14px;bottom:0;width:2px;background:#ffb066;z-index:3}.play:before{content:"";position:absolute;left:-5px;top:0;border:6px solid transparent;border-top:9px solid #ffb066;border-bottom:0}
+.guide{position:absolute;top:14px;bottom:0;border-left:2px dashed #eef0f4;z-index:2}
+.say{position:absolute;z-index:4;padding:2px 9px;background:#eef0f4;color:#111317;border-radius:4px;font-size:13px;font-weight:600;white-space:nowrap}
+.mouse{position:absolute;z-index:5;width:24px;height:24px;fill:#fff;stroke:#000;stroke-width:1.4}
+.n{position:absolute;z-index:6;width:26px;height:26px;border-radius:13px;background:#ffe14f;color:#111317;font-weight:700;font-size:15px;line-height:26px;text-align:center;box-shadow:0 0 0 3px #08090b}
+.n.in{position:static;flex:none;box-shadow:none}
+.row{display:grid;gap:14px;margin-bottom:14px}.three{grid-template-columns:1.15fr 1fr .85fr}
+.card{padding:15px 18px;background:#111317;border:1px solid #2f333a;border-radius:10px}
+.mini{position:relative;height:64px;margin-top:9px;background:#0e1013;border-radius:4px}
+.steps{display:grid;grid-template-columns:104px 1fr;gap:9px 10px;margin-top:10px;align-items:center;font-size:14px}.steps .mini{margin:0;height:56px}
+.menu{width:262px;margin-top:10px;padding:7px;background:#23262d;border:1px solid #555a62;border-radius:7px}.menu>div:not(.n){display:flex;justify-content:space-between;padding:2px 9px;border-radius:4px;font-size:14px}.menu .at{background:#263d5d;font-weight:600}.menu hr{border:0;border-top:1px solid #494d55;margin:6px 4px}
+.key{display:grid;grid-template-columns:repeat(2,1fr);gap:11px 34px;margin-top:10px}.key div{display:flex;gap:12px}.key b{font-size:16px}.key em{margin-left:7px;padding:1px 8px;border-radius:9px;background:#292c33;color:#c6cbd5;font-size:12.5px;font-style:normal}.key p{font-size:14.5px}
+.two{grid-template-columns:1fr 1fr}
+</style>
+<h1>The Studio timeline</h1>
+<p>A drawing, not the app. The yellow numbers are what’s new. Everything else is in your Studio already.</p>
+
+<div class="app">
+  <div class="top"><b>Sunday groove</b><small>Not saved</small><span class="bt">New</span><span class="bt">Open…</span><span class="bt">Save…</span><span class="bt main">Finish…</span></div>
+  <div class="tools">
+    <span class="bt main"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6h12v12H6z" fill="currentColor"/></svg>Stop</span>
+    <span>Loop <i class="sw"></i></span>
+    <span>Tempo <i class="bt" style="padding:0 14px;font-style:normal">124</i> BPM</span>
+    <span>Snap to <i class="bt" style="font-style:normal">1/8 <svg class="ic" style="width:14px" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></i></span>
+    <svg class="ic" viewBox="0 0 24 24"><path d="M4 9h11a5 5 0 0 1 0 10H8M4 9l5-5M4 9l5 5"/></svg>
+    <svg class="ic" viewBox="0 0 24 24" style="transform:scaleX(-1);opacity:.4"><path d="M4 9h11a5 5 0 0 1 0 10H8M4 9l5-5M4 9l5 5"/></svg>
+  </div>
+  <div class="line"><div id="heads" style="padding-top:40px"></div><div class="lanes" id="lanes"></div></div>
+</div>
+
+<div class="row three">
+  <div class="card"><h2>When one lands on another</h2><p>The new one plays. What it covers is kept, not lost.</p>
+    <div class="steps"><span>1. Before</span><div class="mini" id="a"></div><span>2. Drop one on</span><div class="mini" id="b"></div><span>3. Move it away</span><div class="mini" id="c"></div></div></div>
+  <div class="card"><h2>Trim from either end</h2><p>Pull an edge in to hide some, or out to bring it back.</p>
+    <div class="mini" id="d" style="height:92px;margin-top:22px"></div><p style="margin-top:14px;font-size:14px">Today only the right edge moves. Pulling that one past the end still repeats the sample, as it does now.</p></div>
+  <div class="card"><h2>The Snap menu</h2><p>The same choices as now, and one more at the bottom.</p>
+    <div class="menu"><div>Off</div><div>1 bar</div><div>1/4 (a beat)</div><div class="at">1/8<span>✓</span></div><div>1/16</div><div>1/32</div><div>Triplets</div><hr><div>Sample edges too<span>✓</span></div></div></div>
+</div>
+
+<div class="card" style="margin-bottom:14px"><h2>What’s new, and where the idea is from</h2><div class="key" id="key"></div></div>
+<div class="row two">
+  <div class="card"><h2>There already, and staying</h2><p>Split, cut, copy, paste, duplicate, undo and redo, the Snap sizes, Shift or Ctrl to ignore snap once, zooming, repeating by the right edge, mute and volume.</p></div>
+  <div class="card"><h2>Left out on purpose</h2><p>Pro Tools’ Shuffle and Spot modes, warping, swing, and automation lanes. They make a timeline harder to learn. Any of them could come later.</p></div>
+</div>
+
+<script>
+const C={kick:"#2fe3ea",amen:"#ffd45e",piano:"#c58aff",bass:"#a8e66f",voice:"#ff7ac2"};
+const N={kick:"Kick loop",amen:"Amen break",piano:"Piano stab",bass:"Deep bass",voice:"Ooh voice"};
+// The loudness of each sound at a time in beats, so the same sample always looks the same.
+const rnd=(n)=>{const x=Math.sin(n*127.1)*43758.5453;return x-Math.floor(x)};
+const hits={kick:[[0,1],[1,1],[2,1],[3,1],[3.5,.45]],amen:[[0,1],[.5,.8],[1,.95],[1.75,.5],[2.25,.5],[2.5,.85],[3,.95],[3.75,.55]],piano:[[0,1],[1.5,.7],[2.5,.8]]};
+const loud=(k,t)=>{const r=.72+.28*rnd(Math.round(t*32)+k.length*9);const b=((t%4)+4)%4;
+  if(k==="bass")return r*(.45+.45*Math.abs(Math.sin(b*Math.PI/2+.5)));
+  if(k==="voice")return r*Math.max(.08,Math.sin(Math.PI*(b%2)/2))*.85;
+  return r*Math.max(.05,...hits[k].map(([at,v])=>b>=at?v*Math.exp(-(b-at)*(k==="piano"?1.6:4.2)):0));};
+const wave=(k,from,beats)=>{let d="";const s=1/16;for(let t=0;t<beats;t+=s){const h=loud(k,from+t)*48;d+=`M${t} ${50-h}h${s*.66}v${2*h}h${-s*.66}z`}return `<svg class="wv" viewBox="0 0 ${beats} 100" preserveAspectRatio="none"><path d="${d}"/></svg>`};
+// Bars count from 1, as on the ruler.
+const clip=(all,k,bar,bars,cls="",skip=0,extra="")=>`<div class="cl ${cls}" style="--c:${C[k]};left:${(bar-1)/all*100}%;width:${bars/all*100}%"><b>${N[k]}</b>${wave(k,skip*4,bars*4)}${extra}</div>`;
+const ALL=16,L=(bar)=>`${(bar-1)/ALL*100}%`;
+const c=(...a)=>clip(ALL,...a);
+const mouse=(left,top)=>`<svg class="mouse" style="left:${left};top:${top}" viewBox="0 0 24 24"><path d="M5 2v17l4.500-4 3 7 3-1.300-3-6.700h6z"/></svg>`;
+const under=(all,k,bar,bars)=>`<div class="under" style="--c:${C[k]};left:${(bar-1)/all*100}%;width:${bars/all*100}%"></div>`;
+const tag=(n,s)=>`<div class="n" style="${s}">${n}</div>`;
+const sound='<svg class="ic" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></svg>';
+heads.innerHTML=[["Drums","kick",66],["Chops","amen",58],["Bass","bass",74],["Voices","voice",50]].map(([n,k,v])=>`<div class="hd" style="--c:${C[k]};--v:${v}%"><div><b>${n}</b>${sound}</div><div class="vol"></div></div>`).join("")+`<div class="new"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>New track</div>`+tag(1,"left:-13px;top:64px");
+lanes.innerHTML=`<div class="rule">${Array.from({length:ALL},(_,i)=>`<i style="left:${L(i+1)}">${i+1}</i>`).join("")}<div class="brace" style="left:${L(5)};width:25%"></div></div>
+<div class="lit" style="left:${L(5)};width:25%"></div>
+<div class="ln">${c("kick",1,4)+c("kick",5,4)+c("amen",9,4)+c("kick",13,4)}</div>
+<div class="ln">${c("amen",3,2)+c("amen",5,4)+under(ALL,"amen",7,1)+c("piano",7,1,"up")+c("piano",13,2)}</div>
+<div class="ln">${c("bass",1,4)+c("bass",5,4,"pick")+c("bass",11,4)}</div>
+<div class="ln">${c("voice",4,1)+c("voice",6,2,"pick")+c("voice",9,1.5)+c("voice",13,2)}</div>
+<div class="ln" style="margin:0">${c("piano",10,2,"ghost")}</div>
+<div class="play" style="left:${L(6.3)}"></div><div class="guide" style="left:${L(10)}"></div>
+<div class="say" style="left:calc(${L(10)} + 8px);bottom:79px">Bar 10, on a new track</div>
+${mouse(`calc(${L(10.9)})`,"386px")}
+${tag(2,`left:calc(${L(12)} + 8px);bottom:24px`)}${tag(3,`left:calc(${L(9)} + 8px);top:-7px`)}${tag(4,`left:calc(${L(8)} - 4px);top:232px`)}${tag(5,`left:calc(${L(8)} - 8px);top:112px`)}`;
+document.querySelectorAll(".ln").forEach((l)=>l.style.setProperty("--bar",lanes.clientWidth/ALL+"px"));
+a.innerHTML=clip(8,"amen",1.2,4);
+b.innerHTML=clip(8,"amen",1.2,4)+under(8,"amen",2.7,2)+clip(8,"piano",2.7,2,"up");
+document.getElementById("c").innerHTML=clip(8,"amen",1.2,4)+clip(8,"piano",6,2);
+d.innerHTML=`<div style="opacity:.28">${clip(8,"amen",1.4,7)}</div>`+clip(8,"amen",2.9,4,"pick",1.5,'<i class="grip" style="left:5px"></i><i class="grip" style="right:5px"></i>')+mouse("calc(23.75% - 2px)","52px")+tag(6,"right:-9px;top:-13px");
+document.querySelector(".menu").style.position="relative";document.querySelector(".menu").insertAdjacentHTML("beforeend",tag(7,"right:-34px;bottom:8px"));
+key.innerHTML=[
+["Names, taller tracks and colours","Ableton and Cubase","Type your own track names. Each sample keeps its own colour everywhere, as you picked before."],
+["See it before you let go","Ableton and Pro Tools","The real shape and length, a line up to the ruler, and the bar it will land on. Drop below the tracks to make a new one."],
+["Loop just a part","Ableton","A blue bar over the ruler. Drag its ends to resize it, or its middle to move it. Now it’s all or nothing."],
+["Pick several at once","Ableton","Shift-click to add more, then move, copy, duplicate or delete them together."],
+["Nothing lost when they overlap","Cubase","The newest plays, and stripes show what’s under it. Now both play at once. To hear both, use two tracks."],
+["Trim the front as well","All three","Drag either edge. Your sample’s file is never changed."],
+["Snap to other samples’ edges","Pro Tools","They click together end to end, even when one isn’t on a line. You can turn it off."],
+].map(([n,f,t],i)=>`<div><span class="n in">${i+1}</span><section><b>${n}</b><em>${f}</em><p>${t}</p></section></div>`).join("");
+</script>
+</html>

@@ -189,8 +189,7 @@ pub struct Dj {
     /// Songs still worth loading. The rest of the loader's work is skipped.
     wanted: Arc<Mutex<HashSet<i64>>>,
     now: Arc<Mutex<Now>>,
-    /// Songs to find beats in first.
-    urgent: Arc<Mutex<Vec<i64>>>,
+    urgent: Arc<Mutex<Urgent>>,
     on_show: Arc<Mutex<Vec<(i64, Weak<Vec<Frame>>)>>>,
     tell: Tell,
 
@@ -230,13 +229,22 @@ pub struct Dj {
     lent: Vec<Arc<Song>>,
 }
 
+/// Songs to find beats in before any others.
+#[derive(Clone, Debug, Default)]
+pub struct Urgent {
+    /// The ones that are playing, coming next or on the DJ decks, which need them to mix.
+    pub needed: Vec<i64>,
+    /// The ones after those, in the order they'll play.
+    pub soon: Vec<i64>,
+}
+
 /// What the rest of the app uses to talk to the DJ.
 #[derive(Clone)]
 pub struct Desk {
     asks: Sender<Ask>,
     pub controls: Arc<Controls>,
     pub now: Arc<Mutex<Now>>,
-    pub urgent: Arc<Mutex<Vec<i64>>>,
+    pub urgent: Arc<Mutex<Urgent>>,
     /// The songs that are loaded. They aren't kept in memory for this.
     loaded: Arc<Mutex<Vec<(i64, Weak<Vec<Frame>>)>>>,
     pub tempo: Tempo,
@@ -996,7 +1004,7 @@ impl Dj {
         let next = self.next.iter().filter_map(|n| Some((n.id, n.song.as_ref()?)));
         *self.on_show.lock().unwrap() = current.chain(next).map(|(id, song)| (id, Arc::downgrade(&song.frames))).collect();
         let ids = self.songs_in_hand().map(|(id, _)| id).chain(self.current.iter().map(|c| c.id)).chain(self.next.iter().map(|n| n.id));
-        *self.urgent.lock().unwrap() = ids.chain(self.queue.iter().map(|q| q.id)).chain(self.order.iter().copied()).collect();
+        *self.urgent.lock().unwrap() = Urgent { needed: ids.collect(), soon: self.queue.iter().map(|q| q.id).chain(self.order.iter().copied()).collect() };
         (self.tell)(News::Now);
     }
 }

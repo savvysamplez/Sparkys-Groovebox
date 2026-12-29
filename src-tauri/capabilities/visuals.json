@@ -3,5 +3,5 @@
   "identifier": "visuals",
   "description": "What the visuals' window may do",
   "windows": ["visuals"],
-  "permissions": ["core:default", "core:window:allow-set-fullscreen", "core:window:allow-close"]
+  "permissions": ["core:default", "core:webview:allow-set-webview-zoom", "core:window:allow-set-fullscreen", "core:window:allow-close", "core:window:allow-minimize", "core:window:allow-toggle-maximize", "core:window:allow-start-dragging"]
 }

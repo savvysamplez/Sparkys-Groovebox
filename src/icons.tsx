@@ -9,6 +9,7 @@ const shapes = {
   live: <path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4" />,
   music: <path d="M9 17V6l11-2v11M9 17a3 3 0 1 1-3-3h3m11 1a3 3 0 1 1-3-3h3" />,
   list: <path d="M3 6h12M3 11h9M3 16h6m9 0V7l4 1m-4 8a3 3 0 1 1-3-3h3" />,
+  copies: <><path d="M4.5 16A2 2 0 0 1 3 14V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 1.5M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM15 17.5V11l2.5 1" /><circle cx="13.7" cy="17.3" r="1.3" fill="currentColor" /></>,
   online: <path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18" />,
   plus: <path d="M5 12h14M12 5v14" />,
   minus: <path d="M5 12h14" />,

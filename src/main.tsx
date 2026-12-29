@@ -5,9 +5,11 @@ import { App } from "./App";
 import { MathsWindow } from "./MathsWindow";
 import { VisualsWindow } from "./VisualsWindow";
 import { startTheme } from "./themed";
+import { startTurning } from "./turning";
 import "./styles.css";
 
 startTheme();
+startTurning();
 
 const { label } = getCurrentWindow();
 createRoot(document.getElementById("root")!).render(

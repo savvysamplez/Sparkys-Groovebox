@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "areas",
+  "description": "What an area with a window of its own may do",
+  "windows": ["sampler", "studio", "bands", "effects", "queue"],
+  "permissions": ["core:default", "core:webview:allow-set-webview-zoom", "core:window:allow-set-focus", "core:window:allow-unminimize", "core:window:allow-close", "core:window:allow-minimize", "core:window:allow-toggle-maximize", "core:window:allow-start-dragging"]
+}

@@ -51,6 +51,9 @@ export function mark(a: number, b: number, seconds: number, beats: number[], rea
 
 /** The upright lines over a sample. */
 export type Grid = "off" | "bars" | "beats" | "halves" | "quarters";
+const SIZES: Grid[] = ["bars", "beats", "halves", "quarters"];
+/** The next grid that's finer, or wider if `by` is -1. From no grid at all, it's beats. */
+export const nextGrid = (grid: Grid, by: 1 | -1): Grid => (grid === "off" ? "beats" : (SIZES[SIZES.indexOf(grid) + by] ?? grid));
 /** 2 is the start of a bar, 1 a beat, and 0 is between beats. */
 export type Line = { time: number; weight: 0 | 1 | 2 };
 

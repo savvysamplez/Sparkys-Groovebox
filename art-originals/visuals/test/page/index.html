@@ -1,0 +1,46 @@
+<!doctype html><meta charset=utf-8><canvas id=c width=960 height=540></canvas>
+<script type=module>
+import b from "./butterchurn.js";
+const butterchurn = b?.default ?? b;
+const c = document.getElementById("c"), W = Number(new URLSearchParams(location.search).get("w") ?? 640), H = Math.round(W * 9 / 16); c.width = W; c.height = H;
+const v = butterchurn.createVisualizer(null, c, { width: W, height: H, onlyUseWASM: true });
+const { gl } = v; let bad = "";
+const link = gl.linkProgram.bind(gl);
+gl.linkProgram = (p) => { link(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) bad ||= gl.getAttachedShaders(p).map((s) => gl.getShaderInfoLog(s)).join(" ").slice(0, 300) || "link"; };
+const small = document.createElement("canvas"); small.width = 64; small.height = 36; const sx = small.getContext("2d", { willReadFrequently: true });
+const thumb = document.createElement("canvas"); thumb.width = 240; thumb.height = 135; const tx = thumb.getContext("2d");
+const mid = new Uint8Array(1024), px = new Uint8Array(4);
+const sound = (t) => { const beat = (t * 2) % 1, hat = (t * 4 + 0.5) % 1; for (let i = 0; i < 1024; i++) { const s = t + i / 44100; const x = Math.exp(-beat * 7) * 0.75 * Math.sin(s * 370) + 0.16 * Math.sin(s * 2765) * (0.6 + 0.4 * Math.sin(t * 1.7)) + 0.12 * Math.sin(s * 4150) + Math.exp(-hat * 14) * 0.25 * (Math.random() * 2 - 1); mid[i] = Math.max(0, Math.min(255, 128 + 110 * x)); } };
+let t = 0;
+const draw = () => { t += 1 / 30; sound(t); v.render({ elapsedTime: 1 / 30, audioLevels: { timeByteArray: mid, timeByteArrayL: mid, timeByteArrayR: mid } }); };
+const look = () => { sx.drawImage(c, 0, 0, 64, 36); const d = sx.getImageData(0, 0, 64, 36).data, l = []; let col = 0; for (let i = 0; i < d.length; i += 4) { l.push((0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]) / 255); col += (Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2])) / 255; } const m = l.reduce((a, b) => a + b) / l.length; return { l, m, sd: Math.sqrt(l.reduce((a, b) => a + (b - m) ** 2, 0) / l.length), col: col / l.length }; };
+const q = new URLSearchParams(location.search);
+const all = await (await fetch("/list")).json();
+const frames = Number(q.get("frames") ?? 210);
+for (const { id, preset } of all) {
+  const r = { id }; bad = "";
+  try {
+    const a0 = performance.now(); await v.loadPreset(preset, 0); draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); r.load = Math.round(performance.now() - a0);
+    if (!bad) {
+      const seen = [], steps = []; let last = null;
+      for (let i = 1; i <= frames; i++) {
+        draw();
+        if (i % 60 === 0) { const s = look(); seen.push(s); }
+        if (i > frames - 24) { const s = look(); if (last !== null) steps.push(s.m - last); last = s.m; }
+        if (i === Math.floor(frames * 0.6) || i === frames) { tx.drawImage(c, 0, 0, 240, 135); r[i === frames ? "pic2" : "pic"] = thumb.toDataURL("image/jpeg", 0.8); }
+        if (i % 30 === 0) await new Promise((r) => setTimeout(r));
+      }
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const a = performance.now(); for (let i = 0; i < 10; i++) { draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } r.ms = +((performance.now() - a) / 10).toFixed(2);
+      const e = seen.at(-1), f = seen.at(-2) ?? e;
+      r.m = +(seen.reduce((s, x) => s + x.m, 0) / seen.length).toFixed(3); r.sd = +Math.min(...seen.slice(1).map((x) => x.sd)).toFixed(3); r.col = +e.col.toFixed(3);
+      r.move = +(e.l.reduce((s, x, i) => s + Math.abs(x - f.l[i]), 0) / e.l.length).toFixed(3);
+      r.flash = steps.filter((s) => Math.abs(s) > 0.1).length;
+    }
+  } catch (x) { bad ||= String(x).slice(0, 200); }
+  if (bad) r.bad = bad;
+  await fetch("/result", { method: "POST", body: JSON.stringify(r) });
+}
+const info = gl.getExtension("WEBGL_debug_renderer_info");
+await fetch("/done", { method: "POST", body: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "?" });
+</script>

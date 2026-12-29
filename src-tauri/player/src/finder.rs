@@ -11,11 +11,17 @@ use std::{
     time::Duration,
 };
 
-use groovebox_engine::{analyse::Analyser, decode, song::Song};
+use anyhow::Result;
+use groovebox_engine::{
+    analyse::{on_each_thread, Analyser},
+    decode,
+    song::Song,
+};
+use serde::Serialize;
 
 use crate::{
     dj::{Ask, Desk},
-    library::Library,
+    library::{Library, Progress},
     News, Tell,
 };
 
@@ -46,16 +52,40 @@ impl Work {
     }
 }
 
+/// The name of the setting for whether finding beats is paused.
+const PAUSED: &str = "beatsPaused";
+
+/// Which songs to find beats in.
+struct Plan {
+    /// Only do the songs that are needed now, and the ones that were asked for.
+    paused: AtomicBool,
+    /// Songs that were picked out to be done, which go before the rest.
+    asked: Mutex<Vec<i64>>,
+}
+
+/// How finding beats is going.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct State {
+    #[serde(flatten)]
+    pub progress: Progress,
+    pub paused: bool,
+    /// How many of the songs that were asked for are still to do.
+    pub asked: usize,
+}
+
 pub struct Finder {
     pub titles: Arc<Work>,
     pub beats: Arc<Work>,
     library: Arc<Library>,
+    plan: Arc<Plan>,
+    tell: Tell,
     threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl Finder {
     pub fn start(library: Arc<Library>, desk: Desk, models: PathBuf, tell: Tell) -> Finder {
         let (titles, beats) = (Arc::new(Work::default()), Arc::new(Work::default()));
+        let plan = Arc::new(Plan { paused: AtomicBool::new(library.setting(PAUSED)), asked: Mutex::default() });
         let reading = {
             let (library, work, beats, tell) = (library.clone(), titles.clone(), beats.clone(), tell.clone());
             thread::spawn(move || {
@@ -72,19 +102,58 @@ impl Finder {
             })
         };
         let finding = {
-            let (library, work) = (library.clone(), beats.clone());
+            let (library, plan, work, tell) = (library.clone(), plan.clone(), beats.clone(), tell.clone());
             thread::spawn(move || {
                 give_way();
-                find_beats(&library, &desk, &models, &work, &tell);
+                find_beats(&library, &plan, &desk, &models, &work, &tell);
             })
         };
-        Finder { titles, beats, library, threads: Mutex::new(vec![reading, finding]) }
+        Finder { titles, beats, library, plan, tell, threads: Mutex::new(vec![reading, finding]) }
     }
 
     /// New songs arrived.
     pub fn wake(&self) {
         self.titles.wake();
         self.beats.wake();
+    }
+
+    /// Stops finding beats once the song in hand is done, or carries on. Songs that are playing or
+    /// next are still done, as they need their beats to mix. It stays that way until it's changed.
+    pub fn pause(&self, paused: bool) -> Result<()> {
+        self.plan.paused.store(paused, Relaxed);
+        if paused {
+            self.plan.asked.lock().unwrap().clear();
+        }
+        self.beats.wake();
+        self.news();
+        self.library.save_setting(PAUSED, &paused)
+    }
+
+    /// Finds the beats of these songs before the rest, even while it's paused.
+    pub fn ask(&self, songs: &[i64]) -> Result<()> {
+        let todo = self.library.some_songs(songs)?;
+        {
+            let mut asked = self.plan.asked.lock().unwrap();
+            for song in todo.iter().filter(|s| !s.checked && !s.missing) {
+                if !asked.contains(&song.id) {
+                    asked.push(song.id);
+                }
+            }
+        }
+        self.beats.wake();
+        self.news();
+        Ok(())
+    }
+
+    pub fn state(&self) -> Result<State> {
+        self.plan.state(&self.library)
+    }
+
+    fn news(&self) {
+        if let Ok(progress) = self.state() {
+            let finding = *self.beats.busy.lock().unwrap();
+            (self.tell)(News::Beats { progress, finding });
+        }
     }
 
     /// Finishes the song in hand, but doesn't wait long for it.
@@ -106,6 +175,28 @@ impl Finder {
     }
 }
 
+impl Plan {
+    fn state(&self, library: &Library) -> Result<State> {
+        Ok(State { progress: library.progress()?, paused: self.paused.load(Relaxed), asked: self.asked.lock().unwrap().len() })
+    }
+
+    /// The songs to do first, and whether to do the rest after them.
+    fn next(&self, desk: &Desk) -> (Vec<i64>, bool) {
+        let paused = self.paused.load(Relaxed);
+        let mut first = desk.urgent.lock().unwrap().clone();
+        first.needed.extend(self.asked.lock().unwrap().iter());
+        if !paused {
+            first.needed.append(&mut first.soon);
+        }
+        (first.needed, !paused)
+    }
+
+    /// These are done, or can't be.
+    fn done(&self, songs: &[i64]) {
+        self.asked.lock().unwrap().retain(|id| !songs.contains(id));
+    }
+}
+
 /// Reads the next few titles, artists and lengths. False when there are none left.
 fn read_titles(library: &Library, tell: &Tell) -> bool {
     let batch = library.untagged(40).unwrap_or_default();
@@ -123,17 +214,20 @@ fn read_titles(library: &Library, tell: &Tell) -> bool {
     true
 }
 
-fn find_beats(library: &Library, desk: &Desk, models: &Path, work: &Work, tell: &Tell) {
+fn find_beats(library: &Library, plan: &Plan, desk: &Desk, models: &Path, work: &Work, tell: &Tell) {
     let mut analyser = None;
     let news = |finding| {
-        if let Ok(progress) = library.progress() {
+        if let Ok(progress) = plan.state(library) {
             tell(News::Beats { progress, finding });
         }
     };
     news(None);
+    // Or the ones that do most of the work would hold up whatever else the PC is doing.
+    on_each_thread(give_way);
     while !work.stopped() {
-        let first = desk.urgent.lock().unwrap().clone();
-        let Ok(Some((id, path))) = library.next_unchecked(&first) else {
+        let (first, rest) = plan.next(desk);
+        let Ok(Some((id, path))) = library.next_unchecked(&first, rest) else {
+            plan.done(&first);
             news(None);
             analyser = None; // frees the beat model's memory while there's nothing to do
             work.wait();
@@ -149,6 +243,7 @@ fn find_beats(library: &Library, desk: &Desk, models: &Path, work: &Work, tell: 
             }
         }
         if !library.starting(id).unwrap_or(false) {
+            plan.done(&[id]);
             tell(News::Songs(vec![id]));
             continue;
         }
@@ -167,8 +262,9 @@ fn find_beats(library: &Library, desk: &Desk, models: &Path, work: &Work, tell: 
             }
         };
         *work.busy.lock().unwrap() = None;
-        if saved.is_err() {
-            thread::sleep(Duration::from_secs(1)); // perhaps the disk is full
+        match saved {
+            Ok(()) => plan.done(&[id]),
+            Err(_) => thread::sleep(Duration::from_secs(1)), // perhaps the disk is full
         }
         desk.ask(Ask::Refresh(id));
         tell(News::Songs(vec![id]));
@@ -182,5 +278,21 @@ pub fn give_way() {
     unsafe {
         use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_thread_that_finds_beats_gives_way() {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+        on_each_thread(give_way);
+        let seen = Mutex::new(Vec::new());
+        // SAFETY: it only asks about the thread it's on.
+        on_each_thread(|| seen.lock().unwrap().push(unsafe { GetThreadPriority(GetCurrentThread()) }));
+        let seen = seen.into_inner().unwrap();
+        assert!(!seen.is_empty() && seen.iter().all(|p| *p == THREAD_PRIORITY_BELOW_NORMAL), "{seen:?}");
     }
 }

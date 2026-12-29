@@ -1,0 +1,16 @@
+{
+  "title": "Find copies",
+  "stroke": 1.75,
+  "sizes": [14, 18, 27],
+  "colours": { "ground": "#111317", "panel": "#1a1d23", "line": "#484f5a", "ink": "#eef0f4", "quiet": "#b0b7c4", "on": "#ffb066" },
+  "existing": "../../src/icons.tsx",
+  "icons": {
+    "copiesNote": { "name": "Find copies (1)", "hint": "A song with the same one behind it", "svg": "<path d=\"M4.5 16A2 2 0 0 1 3 14V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 1.500M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z\"/><path d=\"M15 17.500V11l2.500 1\"/><circle cx=\"13.700\" cy=\"17.300\" r=\"1.300\" fill=\"currentColor\"/>" },
+    "copiesTwo": { "name": "Find copies (2)", "hint": "The same note twice", "svg": "<path d=\"M8 17V4l3 1.500M18.500 17V4l3 1.500\"/><circle cx=\"5.250\" cy=\"17\" r=\"2.750\"/><circle cx=\"15.750\" cy=\"17\" r=\"2.750\"/>" },
+    "copiesLess": { "name": "Find copies (3)", "hint": "Two cards, and one to take away", "svg": "<path d=\"M4.500 16A2 2 0 0 1 3 14V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 1.500M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM11.500 14.500h6\"/>", "unsure": true }
+  },
+  "rows": [
+    { "name": "Find copies, three ideas", "icons": ["copiesNote", "copiesTwo", "copiesLess"], "on": ["copiesNote"], "off": [] },
+    { "name": "Beside the ones there already", "icons": ["list", "copiesNote", "copiesTwo", "copiesLess", "search"], "on": [], "off": [] }
+  ]
+}

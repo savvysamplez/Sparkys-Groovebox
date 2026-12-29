@@ -3,6 +3,7 @@
 
 pub mod cable;
 pub mod choose;
+pub mod copies;
 pub mod dj;
 pub mod files;
 pub mod finder;
@@ -14,7 +15,7 @@ pub mod sound;
 pub mod studio;
 pub mod visuals;
 
-use library::Progress;
+use finder::State;
 
 /// News for the screen.
 #[derive(Clone, Debug)]
@@ -26,7 +27,7 @@ pub enum News {
     /// Songs or lists were added or taken away.
     Library,
     /// How far the beat finder has got, and the song it's on.
-    Beats { progress: Progress, finding: Option<i64> },
+    Beats { progress: State, finding: Option<i64> },
     /// Something the user should know.
     Notice(String),
 }

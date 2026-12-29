@@ -1,9 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Song } from "./engine";
+import type { ActionId } from "./actions";
 import { Icon, type IconName } from "./icons";
+import { SIXTEEN } from "./look";
+import { keyOf } from "./shortcuts";
 
-/** `on` is for one that can be ticked, and `keys` says what else does the same. */
-export type MenuItem = { name: string; icon?: IconName; heading?: boolean; danger?: boolean; /** It can't be used now. */ off?: boolean; on?: boolean; keys?: string; act?: () => void } | "line";
+/** `on` is for one that can be ticked, and `does` is what it does in the list of shortcuts, so its key shows too. */
+export type MenuItem = { name: string; icon?: IconName; heading?: boolean; danger?: boolean; /** It can't be used now. */ off?: boolean; on?: boolean; does?: ActionId; /** The sixteen colours, to pick one of. */ tones?: { on?: number; pick: (tone: number) => void }; act?: () => void } | "line";
 /** `main` is for the one that drops down from the Menu button. */
 export type MenuAt = { x: number; y: number; items: MenuItem[]; main?: boolean };
 
@@ -50,6 +53,12 @@ export function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
       {menu.items.map((item, i) =>
         item === "line" ? (
           <hr key={i} />
+        ) : item.tones ? (
+          <div className="tones" key={i} role="group" aria-label={item.name}>
+            {SIXTEEN.map((_, tone) => (
+              <button key={tone} role="menuitemradio" aria-checked={tone === item.tones!.on} aria-label={`Colour ${tone + 1}`} style={{ background: `var(--pad${tone})` }} onClick={() => (onClose(), item.tones!.pick(tone))} />
+            ))}
+          </div>
         ) : item.heading ? (
           <small key={i}>{item.name}</small>
         ) : (
@@ -63,7 +72,7 @@ export function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
           >
             {item.icon && <Icon name={item.icon} />}
             {item.name}
-            {item.keys && <kbd>{item.keys}</kbd>}
+            {item.does && keyOf(item.does) && <kbd>{keyOf(item.does)}</kbd>}
           </button>
         ),
       )}
@@ -85,7 +94,7 @@ function Box({ title, onClose, children }: { title: string; onClose: () => void;
   );
 }
 
-export type Question = { title: string; text: string; yes: string; act: () => void };
+export type Question = { title: string; text: string; yes: string; no?: string; act: () => void };
 
 export function Ask({ question, onClose }: { question: Question; onClose: () => void }) {
   return (
@@ -93,7 +102,7 @@ export function Ask({ question, onClose }: { question: Question; onClose: () => 
       <p>{question.text}</p>
       <div className="buttons">
         <button className="box" autoFocus onClick={onClose}>
-          Cancel
+          {question.no ?? "Cancel"}
         </button>
         <button className="box danger" onClick={() => (onClose(), question.act())}>
           {question.yes}

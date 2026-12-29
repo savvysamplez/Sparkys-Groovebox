@@ -1,21 +1,23 @@
 // The little description that pops up when something is pointed at, or reached with the Tab key.
 
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent as Pointer, type ReactNode } from "react";
+import type { ActionId } from "./actions";
 import { Icon, type IconName } from "./icons";
+import { keyOf } from "./shortcuts";
 
 const WAIT = 300;
 /** For this long after one has gone, the next comes at once, as when moving along a row. */
 const SOON = 400;
 
-/** Gives anything a pop-up. `keys` is what else does the same. Don't give it a `title` as well, or both show. */
-export const tip = (name: string, hint?: string, keys?: string) => ({ "data-tip": name, "data-hint": hint, "data-keys": keys });
+/** Gives anything a pop-up. `does` is what it does in the list of shortcuts, so its key shows too. Don't give it a `title` as well, or both show. */
+export const tip = (name: string, hint?: string, does?: ActionId) => ({ "data-tip": name, "data-hint": hint, "data-does": does });
 
-type ToolProps = { icon: IconName; name: string; hint?: string; keys?: string; /** For one that switches on and off. */ on?: boolean; off?: boolean; className?: string; onClick: (e: MouseEvent<HTMLButtonElement>) => void; children?: ReactNode };
+type ToolProps = { icon: IconName; name: string; hint?: string; does?: ActionId; /** For one that switches on and off. */ on?: boolean; off?: boolean; className?: string; onClick: (e: MouseEvent<HTMLButtonElement>) => void; /** For one that can be dragged. */ onPointerDown?: (e: Pointer<HTMLButtonElement>) => void; children?: ReactNode };
 
 /** A button that's only an icon. When it's `off` it still says what it is, which a disabled one can't. */
-export function Tool({ icon, name, hint, keys, on, off, className, onClick, children }: ToolProps) {
+export function Tool({ icon, name, hint, does, on, off, className, onClick, onPointerDown, children }: ToolProps) {
   return (
-    <button {...tip(name, hint, keys)} className={["box tool", className].filter(Boolean).join(" ")} aria-label={name} aria-description={hint} aria-pressed={on} aria-disabled={off || undefined} onClick={(e) => off || onClick(e)}>
+    <button {...tip(name, hint, does)} className={["box tool", className].filter(Boolean).join(" ")} aria-label={name} aria-description={hint} aria-pressed={on} aria-disabled={off || undefined} onPointerDown={onPointerDown} onClick={(e) => off || onClick(e)}>
       <Icon name={icon} />
       {children}
     </button>
@@ -43,7 +45,7 @@ export function Tips() {
     const show = () => {
       if (!on?.isConnected) return;
       showing = true;
-      setShown({ on, name: on.dataset.tip!, hint: on.dataset.hint, keys: on.dataset.keys });
+      setShown({ on, name: on.dataset.tip!, hint: on.dataset.hint, keys: on.dataset.does && keyOf(on.dataset.does as ActionId) });
     };
     const find = (e: Event) => (e.target instanceof Element ? e.target.closest<HTMLElement>("[data-tip]") : null);
     /** Nothing happens if it's the same one, so one that was pressed stays quiet until the mouse has left it. */
