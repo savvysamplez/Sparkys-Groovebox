@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { addCut, cutsOnPads, evenCuts, fillPads, freePads, numberPads, padOf, PADS, piecesOf, plainPad, unfillPads } from "../src/chops.ts";
+import type { Edit, Pad } from "../src/engine.ts";
+import { colourOf, controlsOf, LOOK, SIXTEEN, withControls } from "../src/look.ts";
+import { LETTERS, makeHands, padOfKey } from "../src/press.ts";
+
+const edit: Edit = { from: 2, to: 6, reverse: false, speed: 1, fade: 0 };
+const empty = (): (Pad | null)[] => Array(PADS).fill(null);
+
+test("pieces are where they'll be in the finished sample", () => {
+  // The cut at 1 second is outside the part that's kept, and the one at 5.99 leaves next to nothing.
+  const pieces = piecesOf(edit, [4, 3, 1, 5.99]);
+  assert.deepEqual(pieces.map((p) => [p.number, p.from, p.to, ...p.part]), [[1, 2, 3, 0, 1], [2, 3, 4, 1, 2], [3, 4, 6, 2, 4]]);
+  assert.deepEqual(piecesOf(edit, []).map((p) => p.part), [[0, 4]]);
+  // Backwards and at half the speed, the last piece is heard first.
+  const back = piecesOf({ ...edit, reverse: true, speed: 0.5 }, [3]);
+  assert.deepEqual(back.map((p) => [p.number, p.from, p.to, ...p.part]), [[1, 3, 6, 0, 6], [2, 2, 3, 6, 8]]);
+});
+
+test("even parts are even, and never too short", () => {
+  assert.deepEqual(evenCuts(edit, 4), [3, 4, 5]);
+  assert.deepEqual(evenCuts({ ...edit, to: 2.12 }, 16).length, 1);
+  const short = { ...edit, from: 0, to: 0.4 };
+  assert.equal(piecesOf(short, evenCuts(short, 8)).length, 8);
+  assert.deepEqual(evenCuts({ ...edit, to: 2.01 }, 4), []);
+});
+
+test("undoing a fill leaves what was put on the pads since", () => {
+  const [own, kept, later] = [plainPad("own"), { ...plainPad("kept"), keep: true }, plainPad("later")];
+  const before = [own, kept, null, null];
+  const { pads } = fillPads(before, "a", piecesOf(edit, [3, 4]));
+  assert.deepEqual(unfillPads(pads, before, "a"), before);
+  const [first, , third, fourth] = pads;
+  assert.ok(first?.part && third?.part && fourth?.part);
+  const changed = [first, { ...kept, pitch: 3 }, later, { ...fourth, keep: true }];
+  assert.deepEqual(unfillPads(changed, before, "a"), [own, { ...kept, pitch: 3 }, later, changed[3]]);
+});
+
+test("pieces are numbered again when the sample is turned round", () => {
+  const { pads } = fillPads([null, { ...plainPad("kept"), keep: true }, null], "a", piecesOf(edit, [3, 4, 5]));
+  // The file has them the other way round now, and the last two never had a pad.
+  const turned = pads.map((p) => (p?.part ? { ...p, part: [4 - p.part[1], 4 - p.part[0]] as [number, number] } : p));
+  const now = numberPads(turned, "a", piecesOf({ ...edit, reverse: true }, [3, 4, 5]));
+  assert.deepEqual(now.map((p) => p?.piece), [4, null, 3]);
+});
+
+test("cuts by hand go in order, and only where they fit", () => {
+  assert.deepEqual(addCut(edit, [4], 3), [3, 4]);
+  assert.match(addCut(edit, [4], 4.01) as string, /already/);
+  assert.match(addCut(edit, [], 1) as string, /outside/);
+  assert.match(addCut(edit, evenCuts(edit, 16), 2.1) as string, /16 pieces/);
+});
+
+test("filling leaves kept pads alone, and clears old pieces", () => {
+  const pads = empty();
+  pads[1] = { ...plainPad("voice.wav"), keep: true };
+  pads[2] = { ...plainPad("old.wav"), part: [0, 1], pitch: 3 };
+  pads[5] = { ...plainPad("old.wav"), part: [1, 2] };
+  pads[7] = plainPad("whole.wav");
+  assert.equal(freePads(pads), 15);
+  const pieces = piecesOf(edit, [3, 4]);
+  const { pads: now, first, used } = fillPads(pads, "new.wav", pieces);
+  assert.deepEqual([first, used], [0, 3]);
+  assert.deepEqual(now.map((p) => p && [p.path, p.piece]).slice(0, 8), [["new.wav", 1], ["voice.wav", null], ["new.wav", 2], ["new.wav", 3], null, null, null, ["whole.wav", null]]);
+  assert.equal(now[2]!.pitch, 0, "a new piece starts plain");
+  assert.equal(padOf(now, "new.wav", pieces[2]), 3, "its colour is its pad's");
+  assert.equal(padOf(now, "other.wav", pieces[2]), 2);
+  assert.deepEqual(cutsOnPads(now, "new.wav"), [1, 2, 4]);
+  assert.equal(fillPads(empty(), "new.wav", piecesOf({ ...edit, to: 60 }, evenCuts({ ...edit, to: 60 }, 20))).used, 16);
+});
+
+test("every pad has a colour of its own, that black can be read on", () => {
+  const parts = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  assert.equal(new Set(SIXTEEN).size, PADS);
+  SIXTEEN.forEach((a, i) => {
+    const [r, g, b] = parts(a);
+    assert.ok(0.299 * r + 0.587 * g + 0.114 * b > 130, a);
+    for (const other of SIXTEEN.slice(i + 1)) assert.ok(Math.hypot(...parts(a).map((x, k) => x - parts(other)[k])) > 45, `${a} and ${other}`);
+  });
+  assert.equal(colourOf("red", 3), colourOf("red", 9));
+});
+
+test("each plan keeps its own knobs or sliders", () => {
+  assert.equal(controlsOf(LOOK), "sliders");
+  const look = withControls(LOOK, "knobs");
+  assert.equal(controlsOf(look), "knobs");
+  assert.equal(controlsOf({ ...look, plan: "padsFirst" }), "sliders");
+  assert.equal(controlsOf({ ...look, plan: "hardware" }), "knobs");
+});
+
+test("the letters play all the pads, and only when they're on", () => {
+  assert.equal(new Set(LETTERS).size, PADS);
+  assert.deepEqual(["KeyQ", "KeyI", "KeyA", "KeyK"].map((code) => padOfKey(code, 1, true)), [1, 8, 9, 16]);
+  for (const code of ["KeyO", "KeyL", "KeyZ", "Space", "Digit9"]) assert.equal(padOfKey(code, 0, true), null, code);
+  assert.equal(padOfKey("KeyQ", 0, false), null);
+  assert.deepEqual([padOfKey("Digit1", 0, true), padOfKey("Numpad8", 1, false)], [1, 16], "the numbers go by the bank");
+});
+
+test("a pad is always let go, after it was pressed", async () => {
+  const log: string[] = [];
+  let arrive = () => {};
+  let number = 0;
+  const hands = makeHands({
+    press: (pad) => new Promise<number | null>((done) => (arrive = () => (log.push(`press ${pad}`), done(pad === 5 ? null : ++number)))),
+    release: async (pad, press) => void log.push(`release ${pad} ${press}`),
+  });
+  const settle = () => new Promise((done) => setTimeout(done));
+  hands.down("Digit1", 9);
+  hands.up("Digit1"); // before the press has got there
+  await settle();
+  assert.deepEqual(log, []);
+  arrive();
+  await settle();
+  assert.deepEqual(log, ["press 9", "release 9 1"]);
+  hands.down("Digit2", 2), arrive();
+  hands.down("mouse", 2), arrive();
+  hands.up("mouse");
+  hands.up("mouse");
+  await settle();
+  assert.ok(!log.some((l) => l.startsWith("release 2")), "the key still holds it");
+  hands.allUp(); // the window lost the focus
+  await settle();
+  assert.deepEqual(log.filter((l) => l.startsWith("release 2")), ["release 2 3"], "that lets go of the later press too");
+  hands.down("Digit5", 5), arrive();
+  hands.up("Digit5");
+  await settle();
+  assert.ok(!log.includes("release 5 null"), "it plays to its end");
+});

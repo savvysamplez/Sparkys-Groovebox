@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Song } from "./engine";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 
 /** `on` is for one that can be ticked, and `keys` says what else does the same. */
-export type MenuItem = { name: string; heading?: boolean; danger?: boolean; on?: boolean; keys?: string; act?: () => void } | "line";
-export type MenuAt = { x: number; y: number; items: MenuItem[] };
+export type MenuItem = { name: string; icon?: IconName; heading?: boolean; danger?: boolean; /** It can't be used now. */ off?: boolean; on?: boolean; keys?: string; act?: () => void } | "line";
+/** `main` is for the one that drops down from the Menu button. */
+export type MenuAt = { x: number; y: number; items: MenuItem[]; main?: boolean };
 
 /** The right-click menu. */
 export function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
@@ -16,10 +17,11 @@ export function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
       left: Math.max(6, Math.min(menu.x, window.innerWidth - width - 6)),
       top: Math.max(6, Math.min(menu.y, window.innerHeight - height - 6)),
     });
-    box.current!.querySelector("button")?.focus();
+    box.current!.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
   }, [menu]);
   useEffect(() => {
-    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && onClose();
+    // The button it dropped down from closes it by itself.
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && !(e.target as Element).closest?.("[aria-haspopup=menu][aria-expanded=true]") && onClose();
     window.addEventListener("pointerdown", away, true);
     window.addEventListener("blur", onClose);
     window.addEventListener("resize", onClose);
@@ -37,7 +39,7 @@ export function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
       style={place}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => {
-        const buttons = [...box.current!.querySelectorAll("button")];
+        const buttons = [...box.current!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
         const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
         if (step) buttons.at((buttons.indexOf(document.activeElement as HTMLButtonElement) + step) % buttons.length)?.focus();
         if (e.key === "Escape" || e.key === "F2") onClose();
@@ -56,8 +58,10 @@ export function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
             role={item.on === undefined ? "menuitem" : "menuitemcheckbox"}
             aria-checked={item.on}
             className={item.danger ? "danger" : ""}
+            disabled={item.off}
             onClick={() => (onClose(), item.act?.())}
           >
+            {item.icon && <Icon name={item.icon} />}
             {item.name}
             {item.keys && <kbd>{item.keys}</kbd>}
           </button>
@@ -147,11 +151,11 @@ export function FixBeat({ song, onFix, onClose }: { song: Song; onFix: (nudge: n
   );
 }
 
-type NamingProps = { title: string; label: string; yes: string; text: (name: string) => string; onName: (name: string) => void; onClose: () => void };
+type NamingProps = { /** What it starts as. */ start?: string; title: string; label: string; yes: string; text: (name: string) => string; onName: (name: string) => void; onClose: () => void };
 
 /** Asks for a name. */
-export function Naming({ title, label, yes, text, onName, onClose }: NamingProps) {
-  const [name, setName] = useState("");
+export function Naming({ start = "", title, label, yes, text, onName, onClose }: NamingProps) {
+  const [name, setName] = useState(start);
   return (
     <Box title={title} onClose={onClose}>
       <form
@@ -162,7 +166,7 @@ export function Naming({ title, label, yes, text, onName, onClose }: NamingProps
         }}
       >
         <p>{text(name.trim())}</p>
-        <input className="naming" autoFocus maxLength={60} aria-label={label} placeholder={label} value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="naming" autoFocus maxLength={60} aria-label={label} placeholder={label} value={name} onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} />
         <div className="buttons">
           <button className="box" type="button" onClick={onClose}>
             Cancel

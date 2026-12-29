@@ -123,7 +123,7 @@ impl Studio {
                     None => match snippet::read(&part.path) {
                         Ok((sound, _)) => {
                             let all = Edit { from: 0.0, to: sound.len() as f64 / RATE, reverse: false, speed, fade: 0.0 };
-                            Arc::new(snippet::cut(&sound, &all))
+                            Arc::new(snippet::cut(&sound, &all, false))
                         }
                         Err(_) => continue,
                     },

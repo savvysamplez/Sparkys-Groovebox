@@ -1,0 +1,11 @@
+{
+  "title": "Top bar",
+  "stroke": 1.75,
+  "sizes": [14, 18, 27],
+  "existing": "../../src/icons.tsx",
+  "icons": {
+    "menu": { "name": "Menu", "hint": "Turntables, layouts, visuals and options", "svg": "<path d=\"M4 6.500h16M4 12h16M4 17.500h16\"/>" },
+    "theme": { "name": "Theme", "hint": "Change the colours of the whole app", "svg": "<path d=\"M12 3s6.500 7 6.500 11.500a6.500 6.500 0 0 1-13 0C5.500 10 12 3 12 3z\"/><path d=\"M12 3v18a6.500 6.500 0 0 1-6.500-6.500C5.500 10 12 3 12 3z\" fill=\"currentColor\"/>" }
+  },
+  "rows": [{ "name": "In the menu", "icons": ["menu", "turntable", "layout", "visuals", "make", "theme", "options"], "on": ["turntable"] }]
+}

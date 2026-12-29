@@ -1,6 +1,7 @@
 // The areas of the window, and the layouts that are suggested. A new area starts with a line here.
 
 import type { Layout, Sizes } from "./engine";
+import { PLANS, type Look } from "./look.ts";
 
 export type Area = "decks" | "booth" | "lists" | "eq" | "turntables" | "songs" | "online" | "sampler" | "studio" | "bands" | "effects" | "options" | "queue";
 export type Panel = "left" | "right";
@@ -50,20 +51,25 @@ export function settle(active: Area, showing: Showing): { big: Area | null; acti
   return { big, active: there ? active : "decks" };
 }
 
-export type SavedLayout = { name: string; page: Page; turntables?: boolean; big?: Area; folded: Panel[]; sizes: Sizes };
+/** `look` is how the sampler looks, if it was showing. */
+export type SavedLayout = { name: string; page: Page; turntables?: boolean; big?: Area; folded?: Panel[]; sizes: Sizes; look?: Partial<Look> };
 
 /** What isn't said is left as the user has it. */
 export const SUGGESTIONS: SavedLayout[] = [
   { name: "Mixing", page: null, turntables: true, folded: ["left"], sizes: { turntables: 340 } },
   { name: "Finding songs", page: null, turntables: false, folded: ["right"], sizes: {} },
-  { name: "Sampling", page: "sampler", turntables: false, folded: ["left", "right"], sizes: { wave: 260 } },
   { name: "Making a groove", page: "studio", turntables: false, folded: ["left", "right"], sizes: {} },
   { name: "Shaping the sound", page: "bands", turntables: false, folded: ["right"], sizes: {} },
   { name: "Just listening", page: null, turntables: true, big: "turntables", folded: [], sizes: {} },
 ];
 
+/** Each fills the window with the sampler. The waveform goes back to the height that suits it. */
+export const SAMPLERS: SavedLayout[] = PLANS.map(({ plan, name }) => ({ name, page: "sampler", big: "sampler", sizes: { bigWave: undefined }, look: { plan, small: false, shelf: undefined, pad: undefined } }));
+
 /** How things are now, to be put back later. */
-export const saveAs = (name: string, { page, turntables, big, folded }: Showing, sizes: Sizes): SavedLayout => ({ name, page, turntables, ...(big && { big }), folded, sizes });
+export const saveAs = (name: string, { page, turntables, big, folded }: Showing, sizes: Sizes, look?: Look): SavedLayout => ({
+  name, page, turntables, ...(big && { big }), folded, sizes, ...(page === "sampler" && look && { look }),
+});
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export const isTaken = (name: string, all: { name: string }[]) => all.some((one) => same(one.name, name));

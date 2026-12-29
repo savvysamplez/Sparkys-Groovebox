@@ -79,3 +79,81 @@ drumming. Starting on the beat hides it.
 
 Later, if wanted: more banks of pads, cutting a grab into slices, choosing one app to listen to,
 recording a whole performance.
+
+## The three stages (listed 29 December 2026)
+
+Research, all in `codex/`: `2026-12-29-sampler-next-report.md` (TAL-Sampler, Amigo, PaulXStretch),
+`2026-12-29-akai-report.md` (S950) and `2026-12-29-serato-report.md` (Serato Sample).
+Our own names and look, and our own code: PaulXStretch is GPL, so only its method is used.
+
+**Stage 1: chopping.** Built on 29 December 2026, and waiting for the owner to test it. Codex's review:
+`codex/2026-12-29-chopping-review.md`, and a second look at the fixes, `-chopping-review-2.md`. All
+fixed but one thing, left as it is: a long **Blend** fades into the sound just before the piece (with Match
+tempo on, into the piece's own start turned round), as samplers do, so that the length stays exact.
+
+- 16 pads, in two banks of eight.
+- **Fill pads:** chop by itself at the drum hits, or into even parts. **Cut here** cuts by hand,
+  and **Undo cuts** takes it back.
+- Each pad has its own pitch (up to two octaves either way, higher is also faster), volume,
+  reverse, and fade in and fade out.
+- **Keep** protects a pad when Fill pads is pressed again.
+- A pad either stops when it's let go, or plays to the end of its chop.
+- **One at a time:** a pad cuts off the one before, as chopped breaks need.
+- **Match tempo:** fits a sample to the speed of the song that's playing.
+- Smoother loops: a short blend at the join, forwards or back and forth.
+
+**The look of it** (29 December 2026). The owner sees the sampler as its own thing, so it gets the
+whole window. Five pictures by Codex: `codex/2026-12-29-sampler-layout-1-pads-first.png` to
+`-5-own-idea.png`, with `codex/2026-12-29-sampler-layouts-report.md`. The owner chose **Sound first** to start
+with. Built with Stage 1:
+
+- Four ready-made layouts in the Layouts menu: Sound first, Hardware, Pads first and Three columns.
+- Knobs or sliders in any of them, and each remembers which.
+- Colours: multi, blue, red, orange, green and purple.
+
+Later, and it needs a yes: switching the panels around by hand.
+
+All 16 pads show at once, with an A/B button for which bank the keys 1 to 8 play. A **Keyboard** switch under
+the pads (asked for on 29 December 2026) lets the letters play all 16: Q to I for bank A and A to K for bank B. It
+starts off, is remembered, and only works while the sampler is showing. Each pad shows its letter.
+
+Stages 2 and 3 go in a panel called **Change the sound**, for this pad or the whole sample, with tabs for
+Grit, Tone, Stretch and Plugins. Two layouts drawn again with it, and a close-up of the tabs:
+`codex/2026-12-29-sampler-layout-2-hardware.png`, `-2-sound-first.png` and `-2-change-the-sound.png`. Using the
+user's own plugins on one sample is a new idea, and has to be tried before it's promised: the rack is made
+for live sound, and everything that plays goes through it together.
+
+**Stage 2: old-school sound.** 12-bit and 8-bit grit with a sample rate control, the jungle time
+stretch (amount and cycle length), tone, resonance, attack, release and match key.
+
+**Stage 3: extreme stretch.** Up to 128 times longer, worked out in the background and saved as a
+new sample, with a preview, a cancel button and a limit on length.
+
+Not now: splitting drums and vocals apart (too heavy for an 8 GB laptop as far as is known), MIDI
+keyboards and wobble effects.
+
+## Where it's got to (29 December 2026)
+
+Stage 1 and its four layouts are written, the automatic tests pass, and the test copy is built. **Nobody has seen
+the new screen running yet**, and nothing since 0.4.0 is committed or pushed. The owner is testing it.
+
+What they were asked to try: Fill pads on something with drums, the even parts, Cut here and Undo cuts, both
+banks with keys 1 to 8, each pad's settings, Match tempo and One at a time with a song playing, and all four
+layouts with knobs, sliders and colours. What to look for: anything squashed, overlapping or cut off (most of
+all in a small window), cuts that land late, clicks, and pads that won't stop.
+
+Next, in this order, and each needs a yes first:
+
+1. Fix what the owner finds.
+2. The **Change the sound** panel, with Stage 2 in it.
+3. Extreme stretch (Stage 3), and the user's own plugins on one sample if a test shows it can work.
+4. Moving the panels by hand.
+
+## Testing for now
+
+The owner does the testing until their weekly usage resets. Build a test copy that doesn't share
+the installed one's settings, and makes no installer:
+
+`pnpm tauri build --no-bundle --config '{"identifier":"com.savvysamplez.groovebox.test"}'`
+
+It's `src-tauri/target/release/sparkys-groovebox.exe`, and has to be closed before building again.

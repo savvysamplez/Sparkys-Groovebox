@@ -4,6 +4,7 @@
 pub mod analyse;
 pub mod booth;
 pub mod cable;
+pub mod chop;
 pub mod deck;
 pub mod decode;
 pub mod dsp;

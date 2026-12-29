@@ -11,7 +11,7 @@ import {
 } from "./groove";
 import { Icon } from "./icons";
 import { SaveBox, type MenuAt, type Question } from "./Popups";
-import { GridChoice, paceOf, percent, Switch } from "./Sampler";
+import { GridChoice, paceOf, percent, Switch } from "./Controls";
 import { byCategory, Shelf } from "./Shelf";
 import type { Grid } from "./snippet";
 import { follow } from "./span";
@@ -440,9 +440,9 @@ export function Studio({ making, grid, onGrid, onEdit, onMenu, onAsk, say }: Pro
   const every = [1, 2, 4, 8, 16, 32].find((n) => n * BAR * wide >= 34) ?? 64;
   // The lighter lines are left out when they'd be too close together.
   const lines = [
-    { every: BAR, colour: "#ffffff48" },
-    { every: 1, colour: "#ffffff1f" },
-    { every: step < 1 ? step : 0, colour: "#ffffff10" },
+    { every: BAR, colour: "color-mix(in srgb,var(--top) 28%,transparent)" },
+    { every: 1, colour: "color-mix(in srgb,var(--top) 12%,transparent)" },
+    { every: step < 1 ? step : 0, colour: "color-mix(in srgb,var(--top) 6%,transparent)" },
   ].filter((l) => l.every * wide >= 7);
   const gridStyle: CSSProperties = {
     backgroundImage: lines.map((l) => `linear-gradient(90deg,${l.colour} 1px,transparent 1px)`).join(),

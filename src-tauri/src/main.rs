@@ -26,7 +26,7 @@ use groovebox_player::{
     files,
     finder::Finder,
     library::{Added, Library, List, Progress, SongRow},
-    sampler::{Pads, Rhythm, Sampler, Samples, Taken},
+    sampler::{Pads, Rhythm, Sampler, Samples, Taken, PADS},
     rack::{self, Rack, Turn},
     sound,
     studio::{self, Plan, Studio},
@@ -44,6 +44,8 @@ use tauri::{
 struct App {
     /// Where the user's own visuals are saved.
     my_visuals: PathBuf,
+    /// Where the user's own themes are saved.
+    my_themes: PathBuf,
     library: Arc<Library>,
     desk: Desk,
     finder: Finder,
@@ -525,6 +527,49 @@ fn open_my_visuals(app: State<App>) -> Reply<()> {
     plain_words(std::fs::create_dir_all(&app.my_visuals).map_err(Into::into).and_then(|_| explore(&app.my_visuals)))
 }
 
+/// A theme is a small text file that only the screen understands.
+const THEME: &str = "groovetheme";
+const THEME_SIZE: u64 = 50_000;
+
+fn is_theme(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(THEME))
+}
+
+fn read_theme(path: &Path) -> anyhow::Result<String> {
+    anyhow::ensure!(is_theme(path), "That isn’t a Groovebox theme");
+    anyhow::ensure!(std::fs::metadata(path).context("It couldn’t be opened")?.len() < THEME_SIZE, "It’s too big to be a theme");
+    std::fs::read_to_string(path).context("It couldn’t be opened")
+}
+
+/// The user's own themes. Any that can't be read are left out.
+#[tauri::command(async)]
+fn themes(app: State<App>) -> Vec<Value> {
+    let made = files::made(&app.my_themes, is_theme);
+    made.into_iter().filter_map(|m| read_theme(&m.path).ok().map(|text| json!({ "path": m.path, "name": m.name, "text": text }))).collect()
+}
+
+#[tauri::command(async)]
+fn save_theme(app: State<App>, name: String, text: String, old: Option<PathBuf>) -> Reply<PathBuf> {
+    plain_words(files::keep(&app.my_themes, "Mine", &name, THEME, text.as_bytes(), old.as_deref().filter(|old| is_theme(old))))
+}
+
+/// Reads one from anywhere, such as one that somebody sent.
+#[tauri::command(async)]
+fn open_theme(path: PathBuf) -> Reply<String> {
+    plain_words(read_theme(&path))
+}
+
+#[tauri::command(async)]
+fn delete_theme(app: State<App>, path: PathBuf) -> Reply<()> {
+    plain_words(if is_theme(&path) { files::delete(&app.my_themes, &path) } else { Err(anyhow::anyhow!("That isn’t a Groovebox theme")) })
+}
+
+/// Shows the My Themes folder in File Explorer.
+#[tauri::command(async)]
+fn open_my_themes(app: State<App>) -> Reply<()> {
+    plain_words(std::fs::create_dir_all(&app.my_themes).map_err(Into::into).and_then(|_| explore(&app.my_themes)))
+}
+
 fn explore(folder: &Path) -> anyhow::Result<()> {
     std::process::Command::new("explorer.exe").arg(folder).spawn().context("The folder couldn't be opened")?;
     Ok(())
@@ -573,6 +618,12 @@ fn sample_rhythm(app: State<App>, id: u32) -> Reply<Option<Rhythm>> {
 #[tauri::command(async)]
 fn sample_outline(app: State<App>, id: u32, from: f64, to: f64, count: usize) -> Reply<tauri::ipc::Response> {
     plain_words(app.sampler.outline(id, from, to, count).map(tauri::ipc::Response::new))
+}
+
+/// When to cut a part of it at the drum hits.
+#[tauri::command(async)]
+fn sample_hits(app: State<App>, id: u32, from: f64, to: f64, most: usize) -> Reply<Vec<f64>> {
+    plain_words(app.sampler.hits(id, from, to, most))
 }
 
 #[tauri::command(async)]
@@ -629,15 +680,24 @@ fn set_pads(app: State<App>, pads: Pads) -> Samples {
 
 /// Plays a pad, or stops one. With `stop` and no pad, everything stops.
 #[tauri::command]
-fn press_pad(app: State<App>, pad: Option<usize>, stop: bool) {
+fn press_pad(app: State<App>, pad: Option<usize>, stop: bool) -> Option<u64> {
     match pad {
         Some(pad) if !stop => app.sampler.press(pad),
-        _ => app.sampler.stop(pad),
+        _ => {
+            app.sampler.stop(pad);
+            None
+        }
     }
 }
 
+/// A pad that stops when it's let go was let go of.
 #[tauri::command]
-fn pad_places(app: State<App>) -> [f64; 9] {
+fn release_pad(app: State<App>, pad: usize, press: u64) {
+    app.sampler.release(pad, press);
+}
+
+#[tauri::command]
+fn pad_places(app: State<App>) -> [f64; PADS + 1] {
     app.sampler.places()
 }
 
@@ -872,7 +932,7 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         // The player is still fine without the keys.
         *keys.lock().unwrap() = MediaKeys::new(window.hwnd()?, desk.clone()).ok();
     }
-    app.manage(App { my_visuals: beside(&data, "My Visuals"), library, desk, finder, outside, cable, rack, sampler, studio, keys, site: Mutex::default(), creating: AtomicBool::new(false) });
+    app.manage(App { my_visuals: beside(&data, "My Visuals"), my_themes: beside(&data, "My Themes"), library, desk, finder, outside, cable, rack, sampler, studio, keys, site: Mutex::default(), creating: AtomicBool::new(false) });
     Ok(())
 }
 
@@ -923,7 +983,7 @@ fn main() -> ExitCode {
             save_view, heard, visuals, forget_visuals, visual, save_visual, open_visuals, open_maths, outside, set_cable, effects, open_online, forget_online,
             delete_visual, creating, open_my_visuals, open_picture, picture, save_picture, fine_outline, grab, open_sample,
             sample_rhythm, sample_outline, listen_to_sample, tune_sample, stop_sample, save_sample, delete_sample,
-            samples, set_pads, press_pad, pad_places, sampler_ready, open_my_samples,
+            samples, set_pads, press_pad, release_pad, sample_hits, pad_places, sampler_ready, open_my_samples, themes, save_theme, open_theme, delete_theme, open_my_themes,
             hear_sample, booth, booth_sides, song_picture, studio_last, keep_studio, studio_sound, set_studio, play_studio, studio_place, rest_studio, grooves, save_groove, open_groove,
             delete_groove, finish_groove
         ])

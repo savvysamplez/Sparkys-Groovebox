@@ -4,7 +4,10 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { MathsWindow } from "./MathsWindow";
 import { VisualsWindow } from "./VisualsWindow";
+import { startTheme } from "./themed";
 import "./styles.css";
+
+startTheme();
 
 const { label } = getCurrentWindow();
 createRoot(document.getElementById("root")!).render(

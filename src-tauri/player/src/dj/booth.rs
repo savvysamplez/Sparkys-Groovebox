@@ -114,6 +114,13 @@ impl Dj {
         (0..2).filter(|s| booth.sides[*s].is_some()).max_by(|a, b| loud(a).partial_cmp(&loud(b)).unwrap().then(b.cmp(a)))
     }
 
+    /// How fast the louder deck is going.
+    pub(super) fn booth_tempo(&self) -> Option<f64> {
+        let side = self.front()?;
+        let beats = self.booth.as_ref()?.sides[side].as_ref()?.song.beats.as_ref()?;
+        Some(beats.bpm * self.controls.side(side).speed)
+    }
+
     /// The song on the louder deck, and where it has got to.
     pub(super) fn booth_place(&self) -> Option<Place> {
         let side = self.front()?;

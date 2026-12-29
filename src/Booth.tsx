@@ -5,17 +5,13 @@ import { Grow, SpaceKey, useArea } from "./Area";
 import { correct, firstFrom, freshMixer, gainText, meter, percent, placeAt, RANGES, toneText, TURN, turned, withStrip, zoomed, ZOOM, type Clock, type Mixer, type Side, type SideNow } from "./mixer";
 import { clock, engine, type InHand, type Now, type Song } from "./engine";
 import { Icon } from "./icons";
-import { paceOf } from "./Sampler";
+import { paceOf } from "./Controls";
+import { drawings, useDrawings } from "./themed";
 import { Record, useParts } from "./Turntables";
 
 const SIDES = [0, 1] as const;
 /** How many times a second the picture of a song is worked out, as in the engine. */
 const RATE = 150;
-/** Bass, middle and treble. */
-const COLOURS = [
-  ["#2c67a6", "#7cbcff", "#e6f3ff"],
-  ["#a85c17", "#ffb066", "#fff1e0"],
-];
 
 /** What the decks need to remember while other things are showing. */
 export function useDj(now: Now) {
@@ -51,9 +47,12 @@ class Picture {
   pieces = new Map<number, HTMLCanvasElement>();
   constructor(
     public levels: Uint8Array,
-    public colours: string[],
+    public side: Side,
   ) {}
+  /** What it was drawn in, as the pieces are drawn again when the theme changes. */
+  private inkedIn = drawings();
   piece(index: number) {
+    if (this.inkedIn !== drawings()) this.pieces.clear(), (this.inkedIn = drawings());
     const ready = this.pieces.get(index);
     if (ready) return ready;
     if (this.pieces.size > 24) this.pieces.clear();
@@ -61,7 +60,8 @@ class Picture {
     canvas.width = Picture.WIDE;
     canvas.height = Picture.TALL;
     const c = canvas.getContext("2d")!;
-    this.colours.forEach((colour, band) => {
+    // Bass, middle and treble.
+    drawings().decks[this.side].forEach((colour, band) => {
       c.fillStyle = colour;
       for (let x = 0; x < Picture.WIDE; x++) {
         const level = this.levels[(index * Picture.WIDE + x) * 3 + band];
@@ -91,7 +91,8 @@ function drawWave(canvas: HTMLCanvasElement, { place, cue, speed, zoom, deck, pi
   const wide = zoom / speed;
   const x = (t: number) => width / 2 + (t - place) * wide;
   const [from, to] = [place - width / 2 / wide, place + width / 2 / wide];
-  c.fillStyle = "#525966";
+  const colours = drawings();
+  c.fillStyle = colours.rim;
   c.fillRect(Math.max(0, x(0)), height / 2 - 0.5, Math.min(width, x(deck.seconds)) - Math.max(0, x(0)), 1);
   if (picture) {
     const each = Picture.WIDE / RATE;
@@ -102,13 +103,13 @@ function drawWave(canvas: HTMLCanvasElement, { place, cue, speed, zoom, deck, pi
   const crowded = deck.bpm ? (60 / deck.bpm) * wide < 9 : false;
   for (let i = firstFrom(beats, from); i < beats.length && beats[i] <= to; i++) {
     if (crowded && !bars[i]) continue;
-    c.fillStyle = bars[i] ? "#ffffffa0" : "#ffffff4a";
+    c.fillStyle = `${colours.top}${bars[i] ? "a0" : "4a"}`;
     c.fillRect(x(beats[i]) - 0.5, 0, 1, height);
     if (bars[i]) c.fillRect(x(beats[i]) - 1.5, 0, 3, 5), c.fillRect(x(beats[i]) - 1.5, height - 5, 3, 5);
   }
   const mark = x(cue);
   if (mark > -8 && mark < width + 8) {
-    c.fillStyle = "#ffe14d";
+    c.fillStyle = colours.cue;
     c.fillRect(mark - 0.75, 0, 1.5, height);
     c.beginPath();
     c.moveTo(mark, 0), c.lineTo(mark + 9, 5), c.lineTo(mark, 10);
@@ -176,7 +177,7 @@ export function Booth({ now, dj, songs }: Props) {
           continue;
         }
         drawn.current[i] = id;
-        setPictures((old) => old.map((p, side) => (side === i ? new Picture(levels, COLOURS[i]) : p)));
+        setPictures((old) => old.map((p, side) => (side === i ? new Picture(levels, i as Side) : p)));
       }
     };
     void fetch(10);
@@ -405,19 +406,20 @@ function Whole({ deck, side, cue, head }: { deck: InHand | null; side: Side; cue
   const canvas = useRef<HTMLCanvasElement>(null);
   const outline = deck?.outline;
   const loudest = useMemo(() => Math.max(1, ...(outline ?? [])), [outline]);
+  const look = useDrawings();
   useEffect(() => {
     const c = canvas.current!.getContext("2d")!;
     const { width, height } = c.canvas;
     c.clearRect(0, 0, width, height);
     if (!outline?.length) return;
-    c.fillStyle = COLOURS[side][1];
+    c.fillStyle = look.decks[side][1];
     for (let x = 0; x < width; x += 2) {
       let level = 0;
       for (let i = Math.floor((x / width) * outline.length); i <= ((x + 2) / width) * outline.length; i++) level = Math.max(level, outline[i] ?? 0);
       const tall = Math.max(1, (level / loudest) ** 1.3 * height);
       c.fillRect(x, (height - tall) / 2, 1.3, tall);
     }
-  }, [outline, loudest, side]);
+  }, [outline, loudest, side, look]);
   const go = (at: number) => deck && void engine.booth({ do: "seek", side, at: Math.max(0, Math.min(deck.seconds - 0.1, at)) });
   return (
     <div
@@ -574,9 +576,9 @@ function Knob({ name, value, text, dim, onChange }: KnobProps) {
       }}
     >
       <svg viewBox="-20 -20 40 40" aria-hidden="true">
-        <path d={`M${point(-135, 17)}A17 17 0 1 1 ${point(135, 17)}`} stroke="#454b56" />
+        <path d={`M${point(-135, 17)}A17 17 0 1 1 ${point(135, 17)}`} stroke="var(--edge)" />
         {value !== 0 && <path d={`M${point(0, 17)}A17 17 0 0 ${value > 0 ? 1 : 0} ${point(end, 17)}`} stroke="var(--mine)" />}
-        <circle r="12.5" fill="#2b3039" stroke="#59616f" />
+        <circle r="12.5" fill="var(--button)" stroke="var(--rim)" />
         <path className="djPoint" d="M0 -5V-11.5" />
       </svg>
     </div>

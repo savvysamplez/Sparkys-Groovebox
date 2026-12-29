@@ -6,7 +6,7 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::{
-        atomic::{AtomicU32, Ordering::Relaxed},
+        atomic::{AtomicU64, Ordering::Relaxed},
         mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError},
         Arc, Mutex, Weak,
     },
@@ -20,7 +20,7 @@ use groovebox_engine::{
     booth::Mixer,
     deck::{Command, Controls},
     mix::{self, Options, Summary, Timeline},
-    pads::Hit,
+    pads::{Hit, Press},
     song::{self, Song},
     Frame, SAMPLE_RATE,
 };
@@ -66,7 +66,7 @@ pub enum Ask {
     /// Songs were taken out of the library.
     Removed(Vec<i64>),
     /// Play this slot of the sampler on the next beat.
-    OnBeat { slot: usize, stop: u32, stops: Arc<AtomicU32> },
+    OnBeat { slot: usize, press: Press },
     /// Sound can't be played, with the reason.
     SoundFailed(String),
     /// Something for the decks that are worked by hand.
@@ -239,6 +239,21 @@ pub struct Desk {
     pub urgent: Arc<Mutex<Vec<i64>>>,
     /// The songs that are loaded. They aren't kept in memory for this.
     loaded: Arc<Mutex<Vec<(i64, Weak<Vec<Frame>>)>>>,
+    pub tempo: Tempo,
+}
+
+/// How fast the song that's on is going, in beats a minute, if it has a steady beat.
+#[derive(Clone, Default)]
+pub struct Tempo(Arc<AtomicU64>);
+
+impl Tempo {
+    pub fn get(&self) -> Option<f64> {
+        Some(f64::from_bits(self.0.load(Relaxed))).filter(|t| *t > 0.0)
+    }
+
+    fn set(&self, tempo: Option<f64>) {
+        self.0.store(tempo.unwrap_or(0.0).to_bits(), Relaxed);
+    }
 }
 
 impl Desk {
@@ -274,7 +289,8 @@ pub fn start(
     let (load, to_load) = channel::<i64>();
     let (loaded_send, loaded) = channel();
     let wanted = Arc::new(Mutex::new(HashSet::new()));
-    let desk = Desk { asks, controls: controls.clone(), now: Arc::default(), urgent: Arc::default(), loaded: Arc::default() };
+    let desk = Desk { asks, controls: controls.clone(), now: Arc::default(), urgent: Arc::default(), loaded: Arc::default(), tempo: Tempo::default() };
+    let tempo = desk.tempo.clone();
 
     let (shelf, still_wanted) = (library.clone(), wanted.clone());
     thread::spawn(move || {
@@ -346,6 +362,7 @@ pub fn start(
             Err(RecvTimeoutError::Disconnected) => return,
         }
         dj.tick();
+        tempo.set(dj.tempo());
     });
     desk
 }
@@ -469,12 +486,9 @@ impl Dj {
                 }
                 self.queue_changed();
             }
-            Ask::OnBeat { slot, stop, stops } => {
-                if stops.load(Relaxed) != stop {
-                    return; // everything was stopped after it was pressed
-                }
+            Ask::OnBeat { slot, press } => {
                 let beat = self.at().filter(|_| self.wants_play).and_then(|(playing, at)| Some((playing.number, playing.timeline.on_beat(at)?)));
-                let _ = self.commands.send(Command::Pads(Hit::Play { slot, at: 0, when: beat }));
+                let _ = self.commands.send(Command::Pads(Hit::Play { slot, at: 0, when: beat, press }));
                 return;
             }
             Ask::SoundFailed(reason) => {
@@ -544,6 +558,18 @@ impl Dj {
     /// How far into the current song things are, in seconds.
     fn seconds(&self) -> f64 {
         self.at().map_or(0.0, |(_, at)| at as f64 / RATE)
+    }
+
+    /// The tempo that's heard now, or would be if it wasn't paused.
+    fn tempo(&self) -> Option<f64> {
+        if self.booth.is_some() {
+            return self.booth_tempo();
+        }
+        let (playing, at) = self.at()?;
+        let mix = &playing.timeline.summary;
+        // Beat matched, the next song keeps to this one's tempo until the end of the mix.
+        let over = if mix.kind == mix::Kind::BeatMatch { mix.mix_end } else { mix.mix_start };
+        if (at as f64) < over * RATE { mix.bpm_a } else { mix.bpm_b }
     }
 
     fn mixing(&self) -> bool {

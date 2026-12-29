@@ -1,18 +1,19 @@
 import { useArea } from "./Area";
 import { engine, type Cable, type View } from "./engine";
-import { GRAB, GrabLength, GRID, GridChoice } from "./Sampler";
+import { GRAB, GrabLength, GRID, GridChoice } from "./Controls";
+import { ThemePanel, type ThemeProps } from "./ThemePanel";
 
 type Choice = { name: string; hint: string; on: boolean; flip: Partial<View> };
-type Props = { view: View; cable: Cable; attempt: (work: Promise<unknown>) => void; onChange: (part: Partial<View>) => void; onClose: () => void };
+type Props = { theming: Omit<ThemeProps, "view" | "attempt" | "onChange">; view: View; cable: Cable; attempt: (work: Promise<unknown>) => void; onChange: (part: Partial<View>) => void; onClose: () => void };
 
 /** Choices that are made once and left alone. It takes the place of the songs. */
-export function Options({ view, cable, attempt, onChange, onClose }: Props) {
+export function Options({ theming, view, cable, attempt, onChange, onClose }: Props) {
   const [turntables, arm, names] = [!!view.turntables, view.arm ?? true, view.names ?? true];
   const groups: { name: string; choices: Choice[] }[] = [
     {
       name: "Turntables",
       choices: [
-        { name: "Show the turntables", hint: "The record button at the top does this too.", on: turntables, flip: { turntables: !turntables } },
+        { name: "Show the turntables", hint: "It’s in the Menu at the top too.", on: turntables, flip: { turntables: !turntables } },
         { name: "Moving arm", hint: "It works its way in from the outside edge as a song plays.", on: arm, flip: { arm: !arm } },
       ],
     },
@@ -30,6 +31,7 @@ export function Options({ view, cable, attempt, onChange, onClose }: Props) {
         </button>
       </div>
       <div className="scroll">
+        <ThemePanel {...theming} view={view} attempt={attempt} onChange={onChange} />
         {groups.map((group) => (
           <section key={group.name}>
             <h3>{group.name}</h3>

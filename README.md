@@ -25,14 +25,16 @@ installs from one `setup.exe`.
   **Key lock** keeps the notes the same when the tempo changes.
 - The mixer has gain, high, mid and low for each deck. Press **High**, **Mid** or **Low** to cut that
   part out. Double-click a knob or slider to put it back in the middle.
-- **Turntables** (the record button at the top) shows a record for each song. The arm starts at
+- **Menu**, at the top, has the turntables, layouts, visuals and options.
+- **Most buttons in the sampler are pictures.** Point at one, and its name pops up with what it does.
+- **Turntables** (in the Menu) shows a record for each song. The arm starts at
   the outside edge and works its way in, and can be picked up and put down somewhere else.
   Songs take turns on the two, and can be dropped on either.
 - **Zoom** in and out of the waveform with the mouse wheel, or the buttons beside it.
 - **Grab** takes the last part of whatever just played, so there's no need to press record
   first. Drag the ends to the part you want, which catch on the beat when they're close to it, then repeat it, turn
-  it round, fade it, or change its speed or volume. It works on your songs, and on other apps
-  while listening to Windows.
+  it round, fade it, or change its speed or volume. It works on your songs, and on your browser
+  and other apps once **Other apps** at the top is switched on, or while listening to Windows.
 - A **grid** over the sample shows its bars and beats, which the ends can snap to. **Grid** above it
   changes it to bars, half beats or quarter beats, or turns it off.
 - Zoom in on a sample to cut it exactly. If the beats aren't quite right, drag the orange tab
@@ -46,10 +48,18 @@ installs from one `setup.exe`.
   give it the whole window. Do it again, or press **Esc**, to go back.
 - **Drag the small bars** between areas to make them bigger or smaller. Double-click a bar to put it
   back. The arrows beside Library and Queue fold them away.
-- **Layouts** (at the top, beside Options) has some ready to use, and Back to normal. **Save this layout** keeps
+- **Layouts** (in the Menu) has some ready to use, and Back to normal. **Save this layout** keeps
   your own under a name.
-- **Eight pads** play what you've saved over the music, by mouse or keys **1** to **8**, and can
-  wait for the next beat. Right-click a pad to repeat it, change it or take it off.
+- **Sixteen pads**, in banks A and B, play what you've saved over the music. Click them, or press **1** to
+  **8** for the bank that's lit up. With the **Keyboard** switch on, the letters play them too: **Q** to **I**
+  are pads 1 to 8, and **A** to **K** are 9 to 16. They can wait for the next beat, cut each other off (**One at a time**),
+  and go at the speed of the song that's playing (**Match tempo**).
+- **Fill pads** cuts a sample up and puts the pieces on the pads: at the drum hits, into even parts, or
+  wherever you've pressed **Cut here**. **Undo cuts** takes it back, and pads set to **Keep** are left alone.
+- **Each pad** has its own pitch, volume, fades, reverse and repeat. Click a pad to see them, and
+  double-click a slider or knob to put it back.
+- **The sampler has four layouts** in the Layouts menu, with sliders or knobs, and a choice of colours.
+  It fills the window until you press **Esc**.
 - **Studio** is for making something new out of your samples. Drag them on to the tracks, where they
   catch on the beat and follow the tempo. Drag a sample's right edge and it goes round again. **Play**
   loops it while you change it, and **Finish** makes it a song in your library, or a new sample.
@@ -66,8 +76,11 @@ installs from one `setup.exe`.
   want, switch each on or off, and keep a set under a name with **Saved**. The list can be filtered by
   type and maker, and sorted by the day they were added. Plugins run separately, so if one crashes the
   music carries on. It's for effects, not instruments, and none come with the Groovebox.
-- **Options** (beside the record button) has choices such as hiding the arm, and how much a grab
+- **Options** (in the Menu) has choices such as hiding the arm, and how much a grab
   takes: from 30 seconds to 2 minutes.
+- **Theme**, at the top of Options, changes how the whole app looks. Pick one of seven, or make your own
+  from three colours and three sliders: contrast, colour and corners. **Every colour** has the rest.
+  Writing is kept easy to read. Save yours under a name, or open one that a friend has sent you.
 - **Visuals** opens a window of Milkdrop visuals that move to the music. There are 51
   built in, and you can drop in your own `.milk` files.
 - **Make a visual** lets you build your own with sliders while the music plays. Start from
@@ -107,7 +120,7 @@ and visuals are kept. To remove it, use **Installed apps** in Windows Settings.
 1. Drop a folder of songs on the window, or press **Add folder**.
 2. Double-click a song. The next ones are chosen and mixed in for you.
 3. **Mix now** starts the next mix early, and **DJ** at the top gives you the two decks.
-4. **Sampler**, **Studio**, **Effects** and **Online** are in the list on the left, and **Visuals** is at the top.
+4. **Sampler**, **Studio**, **Effects** and **Online** are in the list on the left, and **Visuals** is in the **Menu** at the top.
 
 To use your own plugins, open **Effects** and choose one from the list. The first look takes a few
 seconds. It finds 64-bit VST3 and CLAP effects in the usual Windows folders. The older VST2 kind
@@ -140,13 +153,16 @@ in **Options**.
 - Grooves are in `My Grooves`, also beside `My Visuals`, with the songs you make from them. A groove
   only has the names of its samples, so deleting a sample leaves a gap in it. Grooves can be up
   to 5 minutes long, with 8 tracks.
+- Themes are small `.groovetheme` files in `My Themes`, also beside `My Visuals`. The turntables' metal and
+  whatever is over a visual look the same in every theme.
 - The last 2 minutes of sound are always kept in memory for Grab, which takes about 21 MB. They
   aren't saved unless you save them, and they go when the Groovebox closes.
 - A grab from Windows has every sound the PC made in it, including pings. Some sites may block it,
   which gives silence. Many music services don't allow recording, so check before sharing one.
 - Other apps, such as a browser or a TV app, can play **through** the Groovebox, so its volume and
-  equaliser change them. Turn on **Play other apps through the Groovebox** in Options, where each app
-  has a switch of its own. Up to 6 can come through at once, and there's nothing else to install.
+  equaliser change them. Press **Other apps** at the top; the little green display beside it lights up
+  while their sound is coming through. In Options each app has a switch of its
+  own. Up to 6 can come through at once, and there's nothing else to install.
   - The sound comes out about a tenth of a second later than usual, so leave games switched off.
   - It works by turning the app down to almost nothing and playing a copy of it. Its own volume goes
     back when you turn this off, close the Groovebox or shut down the PC, and even if the Groovebox
@@ -176,6 +192,7 @@ in **Options**.
 | The studio: where samples go, and playing them | `src/groove.ts`, `src/Studio.tsx`, `src-tauri/player/src/studio.rs`, `src-tauri/engine/src/score.rs` |
 | The equaliser | `src-tauri/engine/src/eq.rs`, `src/Bands.tsx` |
 | Areas of the window, and layouts | `src/layouts.ts`, `src/Area.tsx` and `src/Edge.tsx` |
+| Themes: the sums, putting one on, and the panel | `src/theme.ts`, `src/themed.ts`, `src/ThemePanel.tsx` |
 | Zooming in on a waveform | `src/span.ts`, `src/Zoom.tsx` |
 | Listening to Windows, and the online page | `src-tauri/player/src/listen.rs`, `src-tauri/src/outside.rs`, `src/Online.tsx` |
 | Playing other apps through the Groovebox | `src-tauri/player/src/cable.rs`, `src-tauri/engine/src/cable.rs` |

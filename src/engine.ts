@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Look } from "./look";
+import type { Theme } from "./theme";
 import type { Grid } from "./snippet";
 import type { Order } from "./plugins";
 import type { SavedLayout } from "./layouts";
@@ -77,7 +79,7 @@ export type Sort = { column: Column; down: boolean } | null;
 /** `null` is All songs. */
 export type ListId = number | null;
 /** `sites` are ones the user added themselves, and `grab` is how many seconds a grab takes. */
-export type View = { list: ListId; source: ListId; sort: Sort; visuals?: Watch; names?: boolean; sites?: Site[]; turntables?: boolean; arm?: boolean; grab?: number; grid?: Grid; layout?: Layout; layouts?: SavedLayout[]; snap?: Grid; reach?: Reach; presets?: Preset[]; plugins?: Order };
+export type View = { list: ListId; source: ListId; sort: Sort; visuals?: Watch; names?: boolean; sites?: Site[]; turntables?: boolean; arm?: boolean; grab?: number; grid?: Grid; layout?: Layout; layouts?: SavedLayout[]; snap?: Grid; reach?: Reach; presets?: Preset[]; plugins?: Order; sampler?: Look; padKeys?: boolean; theme?: Theme; /** A theme that has been changed and not saved yet. */ themeDraft?: Theme | null };
 /** Areas the user has made bigger or smaller, in pixels. The others look after themselves. */
 export type Sizes = { turntables?: number; samplerTurntables?: number; wave?: number; bigWave?: number; left?: number; right?: number };
 export type Layout = { sizes: Sizes; folded: ("left" | "right")[] };
@@ -132,10 +134,29 @@ export type Made = { path: string; name: string; category: string; by: string; l
 export type MyVisuals = { added: string[]; made: Made[] };
 /** A sample in the My Samples folder. */
 export type Sample = { path: string; name: string; category: string };
-export type Pad = { path: string; looped: boolean };
-export type Pads = { pads: (Pad | null)[]; volume: number; onBeat: boolean };
+/** What a pad plays, and how. Times are in seconds. */
+export type Pad = {
+  path: string;
+  /** The part of the file it plays, or all of it. */
+  part: [number, number] | null;
+  /** Which piece that is, counting from 1. */
+  piece: number | null;
+  /** In semitones. */
+  pitch: number;
+  volume: number;
+  reverse: boolean;
+  fadeIn: number;
+  fadeOut: number;
+  repeat: "off" | "round" | "backAndForth";
+  blend: number;
+  /** It stops when it's let go. */
+  hold: boolean;
+  /** Fill pads leaves it alone. */
+  keep: boolean;
+};
+export type Pads = { pads: (Pad | null)[]; volume: number; onBeat: boolean; alone: boolean; matchTempo: boolean };
 /** `pictures` are the sound on each pad, as the lowest and highest it goes in each column. */
-export type Samples = { made: Sample[]; pads: Pads; pictures: (number[] | null)[] };
+export type Samples = { made: Sample[]; pads: Pads; pictures: (number[] | null)[]; /** The tempo each one was saved with, if it was. */ tempos: (number | null)[] };
 /** A sound that's held ready to be changed. */
 export type Taken = { id: number; seconds: number };
 export type Rhythm = { times: number[]; bars: boolean[]; bpm: number };
@@ -251,7 +272,11 @@ export const engine = {
   samples: () => invoke<Samples>("samples"),
   setPads: (pads: Pads) => invoke<Samples>("set_pads", { pads }),
   /** Pads count from 1. With `stop` and no pad, everything stops. */
-  pressPad: (pad: number | null, stop = false) => invoke<void>("press_pad", { pad, stop }),
+  pressPad: (pad: number | null, stop = false) => invoke<number | null>("press_pad", { pad, stop }),
+  /** Only stops the ones that are set to stop when they're let go. */
+  releasePad: (pad: number, press: number) => invoke<void>("release_pad", { pad, press }),
+  /** When to cut a part of it at the drum hits, in seconds, up to so many times. */
+  sampleHits: (id: number, from: number, to: number, most: number) => invoke<number[]>("sample_hits", { id, from, to, most }),
   /** Where the sample being listened to and then each pad has got to: -1 is quiet, and -2 is waiting for the beat. */
   padPlaces: () => invoke<number[]>("pad_places"),
   samplerReady: (on: boolean) => invoke<void>("sampler_ready", { on }),
@@ -276,6 +301,13 @@ export const engine = {
   /** Saves what it plays as a song in the library, or as a sample. */
   finishGroove: (plan: Plan, asSong: boolean, category: string, name: string, old: string | null) => invoke<string>("finish_groove", { plan, asSong, category, name, old }),
   openMySamples: () => invoke<void>("open_my_samples"),
+  /** The user's own themes, each as the text of its file. */
+  themes: () => invoke<{ path: string; name: string; text: string }[]>("themes"),
+  /** `old` is the file it takes the place of. */
+  saveTheme: (name: string, text: string, old: string | null) => invoke<string>("save_theme", { name, text, old }),
+  openTheme: (path: string) => invoke<string>("open_theme", { path }),
+  deleteTheme: (path: string) => invoke<void>("delete_theme", { path }),
+  openMyThemes: () => invoke<void>("open_my_themes"),
   saveView: (view: View) => invoke<void>("save_view", { view }),
 };
 

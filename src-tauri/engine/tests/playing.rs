@@ -7,7 +7,7 @@ use groovebox_engine::{
     analyse::Beats,
     deck::{deck, Command, Deck},
     mix::{mix, skip, Kind, Options, Timeline},
-    pads::{Hit, Sample, WAITING},
+    pads::{Hit, Repeat, Sample, Shape, SLOTS, WAITING},
     score::{Clip, Score, Turn},
     song::Song,
     Frame, SAMPLE_RATE,
@@ -184,8 +184,8 @@ fn pads_play_over_the_music_and_land_on_the_beat() {
     let hit = |hit: Hit| send.send(Command::Pads(hit)).unwrap();
     play(&mut deck, RATE); // the volume takes a moment to get there
     let sample = steady(8_000, 5_000);
-    hit(Hit::Load { slot: 1, sample: Some(sample.clone()) });
-    hit(Hit::Play { slot: 1, at: 0, when: None });
+    hit(Hit::Load { slot: 1, sample: Some(sample.clone()), shape: Shape::default(), carry: false });
+    hit(Hit::Play { slot: 1, at: 0, when: None, press: 1 });
     deck.render(&mut []);
     assert!(controls.sampling.load(Relaxed), "the sound device is opened for it");
 
@@ -193,7 +193,7 @@ fn pads_play_over_the_music_and_land_on_the_beat() {
     let out = play(&mut deck, RATE);
     assert!(out[1_000..4_800].iter().all(|f| (f[0] - 8_000.0 / 32_767.0).abs() < 1e-3));
     assert!(out[6_000..].iter().all(|f| f[0] == 0.0) && !controls.sampling.load(Relaxed));
-    assert_eq!(controls.pads(), [0; 9]);
+    assert_eq!(controls.pads(), [0; SLOTS]);
 
     // Over the music, at the beat it's told to wait for. The music itself carries on just the same.
     let timeline = Arc::new(Timeline::solo(song(120.0, 220.0, 60)));
@@ -202,7 +202,7 @@ fn pads_play_over_the_music_and_land_on_the_beat() {
     play(&mut deck, 4 * RATE);
     let beat = timeline.on_beat(controls.place().1 + RATE / 4).unwrap();
     assert_eq!(beat, 4 * RATE + RATE / 2);
-    hit(Hit::Play { slot: 1, at: 0, when: Some((1, beat)) });
+    hit(Hit::Play { slot: 1, at: 0, when: Some((1, beat)), press: 2 });
     let from = controls.place().1;
     let out = play(&mut deck, RATE);
     let delay = 4 * RATE - from; // turning the music up at the start took a moment
@@ -219,21 +219,21 @@ fn pads_loop_stop_and_change_without_clicking() {
     controls.set_volume(1.0);
     let hit = |hit: Hit| send.send(Command::Pads(hit)).unwrap();
     let (one, two) = (steady(8_000, 3_000), steady(-8_000, 3_000));
-    hit(Hit::Load { slot: 2, sample: Some(one.clone()) });
+    hit(Hit::Load { slot: 2, sample: Some(one.clone()), shape: Shape::default(), carry: false });
     hit(Hit::Loop { slot: 2, on: true });
-    hit(Hit::Play { slot: 2, at: 1_500, when: None });
+    hit(Hit::Play { slot: 2, at: 1_500, when: None, press: 3 });
     let mut out = play(&mut deck, 48_000);
     assert!(out[1_000..].iter().all(|f| f[0] > 0.2), "it goes round");
     hit(Hit::Gain { slot: 2, gain: 0.5 });
     out.extend(play(&mut deck, 4_800));
     assert!((out.last().unwrap()[0] - 0.122).abs() < 0.01);
-    hit(Hit::Load { slot: 2, sample: Some(two) });
-    hit(Hit::Play { slot: 2, at: 1_500, when: None });
+    hit(Hit::Load { slot: 2, sample: Some(two), shape: Shape { repeat: Repeat::Round, gain: 0.5, ..Shape::default() }, carry: false });
+    hit(Hit::Play { slot: 2, at: 1_500, when: None, press: 4 });
     out.extend(play(&mut deck, 4_800));
     assert!(out.last().unwrap()[0] < -0.1);
     assert_eq!(Arc::strong_count(&one), 1, "it lets go of the old one");
-    hit(Hit::Play { slot: 2, at: 0, when: Some((0, usize::MAX)) });
-    hit(Hit::StopAll);
+    hit(Hit::Play { slot: 2, at: 0, when: Some((0, usize::MAX)), press: 5 });
+    hit(Hit::StopAll { press: 5 });
     out.extend(play(&mut deck, 4_800));
     assert_eq!((out.last().unwrap()[0], controls.pads()[2]), (0.0, 0));
     let jump = out.windows(2).map(|w| (w[1][0] - w[0][0]).abs()).fold(0.0, f32::max);
@@ -241,8 +241,8 @@ fn pads_loop_stop_and_change_without_clicking() {
 
     // A sample that's only listened to is heard, but isn't kept with what was playing.
     let kept = controls.grabber.take(60).len();
-    hit(Hit::Load { slot: 0, sample: Some(one) });
-    hit(Hit::Play { slot: 0, at: 0, when: Some((9, 9)) });
+    hit(Hit::Load { slot: 0, sample: Some(one), shape: Shape::default(), carry: false });
+    hit(Hit::Play { slot: 0, at: 0, when: Some((9, 9)), press: 6 });
     deck.render(&mut [[0.0; 2]; 0]);
     let out = play(&mut deck, 2_000);
     assert!(out[1_000][0] > 0.2 && controls.pads()[0] != WAITING);

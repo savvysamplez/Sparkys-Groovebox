@@ -11,7 +11,11 @@ import {
   type Cable, type EffectsNow, type Everything, type Layout, type List, type ListId, type MyVisuals, type Now, type Outside, type Progress, type Site, type Song, type Sort, type Sound, type Switches, type View, type Watch,
 } from "./engine";
 import { Ask, FixBeat, Menu, Naming, type MenuAt, type MenuItem, type Question } from "./Popups";
-import { areaOf, fold, isTaken, keepNamed, PLAIN, saveAs, settle, SUGGESTIONS, type Area, type Page, type SavedLayout } from "./layouts";
+import { LOOK } from "./look";
+import { checked, GROOVEBOX } from "./theme";
+import { wear } from "./themed";
+import { useWork } from "./work";
+import { areaOf, fold, isTaken, keepNamed, PLAIN, SAMPLERS, saveAs, settle, SUGGESTIONS, type Area, type Page, type SavedLayout } from "./layouts";
 import { Listening, Online } from "./Online";
 import { Options } from "./Options";
 import { Queue } from "./Queue";
@@ -20,12 +24,16 @@ import { Bands } from "./Bands";
 import { Booth, useDj } from "./Booth";
 import { Edge, sizeOf } from "./Edge";
 import { Effects } from "./Effects";
-import { GRAB, GRID, Sampler, useWork } from "./Sampler";
+import { GRAB, GRID } from "./Controls";
+import { Sampler } from "./Sampler";
+import { hands } from "./Pads";
+import { padOfKey } from "./press";
 import { Side } from "./Side";
 import { isUsing, presetOf, STANDARD, standard, use } from "./shaping";
 import { whatsOn } from "./sites";
 import { Songs } from "./Songs";
 import { Studio, useGroove } from "./Studio";
+import { Tips } from "./Tip";
 import { Top } from "./Top";
 import { Turntables } from "./Turntables";
 import type { Source } from "./show";
@@ -75,9 +83,11 @@ function Player({ start }: { start: Everything }) {
   const [wantsBig, setBig] = useState<Area | null>(null);
   /** The area that was touched last. */
   const [touched, setTouched] = useState<Area>("decks");
+  /** The sampler fills the window, unless the user has made it smaller. */
+  const roomy = useRef(true);
   const goTo = useCallback((page: Page) => {
     setPage(page);
-    setBig((big) => (big === areaOf(page) ? big : null));
+    setBig((big) => (big === areaOf(page) ? big : page === "sampler" && roomy.current ? "sampler" : null));
   }, []);
   /** Goes there to work in it, so the keys go along. */
   const openPage = (page: Page) => (goTo(page), setTouched(areaOf(page)));
@@ -120,6 +130,9 @@ function Player({ start }: { start: Everything }) {
   const dj = useDj(now);
   /** The DJ decks are what's showing at the top. */
   const inBooth = dj.on && !outside.on;
+
+  // The settings know best which theme it is. Until they come, the last one this window had is used.
+  useEffect(() => wear(checked(start.view?.theme) ?? GROOVEBOX), [start]);
 
   // ---- News from the engine ----
 
@@ -465,28 +478,55 @@ function Player({ start }: { start: Everything }) {
   const { big, active } = settle(touched, { page, turntables: spinning, folded: layout.folded, big: wantsBig, dj: inBooth });
   const space = making ? "tune" : active === "sampler" && working.work ? "sample" : active === "studio" && groove.groove.clips.length > 0 ? "groove" : inBooth ? "deck" : "tune";
   const changeLayout = (part: Partial<Layout>) => change({ layout: { ...layout, ...part } });
+  const look = view.sampler ?? LOOK;
+  // While mixing by hand, the decks have to stay in reach.
+  roomy.current = !look.small && !inBooth;
+  const makeBig = (area: Area | null) => {
+    setBig(area);
+    if (area === "sampler" || (area === null && big === "sampler")) change({ sampler: { ...look, small: area === null } });
+  };
   const areas = {
     active, big, space,
     sizes: layout.sizes,
-    onBig: (area: Area | null) => (setBig(area), area && setTouched(area)),
+    onBig: (area: Area | null) => (makeBig(area), area && setTouched(area)),
     onFold: (panel: "left" | "right") => changeLayout({ folded: fold(layout.folded, panel) }),
     onSizes: (sizes: Layout["sizes"]) => changeLayout({ sizes }),
   } as const;
-  const applyLayout = ({ page, turntables, big, folded }: SavedLayout, sizes: Layout["sizes"]) => {
+  const applyLayout = ({ page, turntables, big, folded = layout.folded, look: newLook }: SavedLayout, sizes: Layout["sizes"]) => {
     goTo(page);
     setBig(big ?? null);
     setTouched(big ?? areaOf(page));
-    change({ layout: { folded, sizes }, ...(turntables !== undefined && { turntables }) });
+    change({ layout: { folded, sizes }, ...(turntables !== undefined && { turntables }), ...(newLook && { sampler: { ...look, ...newLook } }) });
   };
   const [namingLayout, setNamingLayout] = useState(false);
-  const showLayouts = (e: MouseEvent<HTMLElement>) => {
+  /** What the Menu button at the top drops down. */
+  const showMain = (e: MouseEvent<HTMLElement>) => {
+    if (menu?.main) return setMenu(null);
     const { left, bottom } = e.currentTarget.getBoundingClientRect();
-    const [at, mine] = [{ x: left, y: bottom + 4 }, view.layouts ?? []];
+    const at = { x: left, y: bottom + 4 };
+    setMenu({
+      ...at,
+      main: true,
+      items: [
+        { name: "Turntables", icon: "turntable", on: !!view.turntables, off: dj.on, act: () => change({ turntables: !view.turntables }) },
+        { name: "Layouts…", icon: "layout", act: () => showLayouts(at) },
+        "line",
+        { name: "Visuals", icon: "visuals", act: openVisuals },
+        { name: "Make a visual", icon: "make", act: make },
+        "line",
+        { name: "Options", icon: "options", on: page === "options", act: () => goTo(page === "options" ? null : "options") },
+      ],
+    });
+  };
+  const showLayouts = (at: { x: number; y: number }) => {
+    const mine = view.layouts ?? [];
     setMenu({
       ...at,
       items: [
         { name: "Suggested layouts", heading: true },
         ...SUGGESTIONS.map((s) => ({ name: s.name, act: () => applyLayout(s, { ...layout.sizes, ...s.sizes }) })),
+        { name: "The sampler", heading: true },
+        ...SAMPLERS.map((s) => ({ name: s.name, on: page === "sampler" && look.plan === s.look?.plan, act: () => applyLayout(s, { ...layout.sizes, ...s.sizes }) })),
         { name: "My layouts", heading: true },
         ...mine.map((l) => ({ name: l.name, act: () => applyLayout(l, l.sizes) })),
         { name: "Save this layout…", act: () => setNamingLayout(true) },
@@ -557,13 +597,15 @@ function Player({ start }: { start: Everything }) {
       window.removeEventListener("focusin", touch);
     };
   }, []);
+  const bigger = useRef(makeBig);
+  bigger.current = makeBig;
   useEffect(() => {
     if (wantsBig && !big) setBig(null); // or it would fill the window again when it came back
     if (!big) return;
     // This comes before the others, while what they'd close is still there to be seen.
     const listen = (e: KeyboardEvent) => {
       const searching = e.target instanceof HTMLInputElement && e.target.type === "search" && e.target.value;
-      if (e.key === "Escape" && !searching && !document.querySelector("dialog[open], .menu, .carried, .carrying, .moving, li.drag, .arm:active, .divider:active, .player[inert]")) setBig(null);
+      if (e.key === "Escape" && !searching && !document.querySelector("dialog[open], .menu, .carried, .carrying, .moving, li.drag, .arm:active, .divider:active, .player[inert]")) bigger.current(null);
     };
     window.addEventListener("keydown", listen, true);
     return () => window.removeEventListener("keydown", listen, true);
@@ -571,6 +613,9 @@ function Player({ start }: { start: Everything }) {
 
   // ---- Keys that work anywhere in the window ----
 
+  const { bank, setChosen: choosePad } = working;
+  /** The letters play pads only while the sampler is there to show it. */
+  const letters = !!view.padKeys && page === "sampler";
   /** The focus was moved with the Tab key, so the space bar presses what it's on. */
   const tabbing = useRef(false);
   useEffect(() => {
@@ -580,6 +625,13 @@ function Player({ start }: { start: Everything }) {
       if (e.key === "f" && e.ctrlKey) {
         e.preventDefault();
         document.getElementById("search")?.focus();
+      } else if ((e.key === "Enter" || (e.key === " " && tabbing.current)) && on.closest(".pad:not(.bare)")) {
+        // A pad that the Tab key got to is held down for as long as the key is.
+        e.preventDefault();
+        if (e.repeat) return;
+        const pad = Number(on.closest<HTMLElement>(".pad")!.dataset.pad);
+        hands.down(e.code, pad + 1);
+        choosePad(pad);
       } else if (e.key === " " && !on.closest("input:not([type=range]), textarea, select, dialog") && !(on.closest("button:not([role=slider])") && (tabbing.current || making))) {
         // A button that was clicked keeps the focus, but the space bar isn't for pressing it again.
         e.preventDefault();
@@ -588,22 +640,32 @@ function Player({ start }: { start: Everything }) {
         else if (space === "groove") groove.playKey.current?.();
         else if (space === "deck") dj.play(dj.last);
         else toggle();
-      } else if (/^(Digit|Numpad)[1-8]$/.test(e.code) && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !making && !on.closest("input:not([type=range]), textarea, select, dialog")) {
-        void engine.pressPad(Number(e.code.at(-1)));
+      } else if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !making && !on.closest("input:not([type=range]), textarea, select, dialog")) {
+        const pad = padOfKey(e.code, bank, letters);
+        if (pad === null) return;
+        hands.down(e.code, pad);
+        choosePad(pad - 1);
       }
     };
+    const keyUp = (e: KeyboardEvent) => hands.up(e.code);
     const noMenu = (e: Event) => !(e.target as HTMLElement).closest("input:not([type=range]), textarea, pre") && e.preventDefault();
     const mouse = () => void (tabbing.current = false);
     window.addEventListener("keydown", keys);
+    window.addEventListener("keyup", keyUp, true);
+    window.addEventListener("blur", hands.allUp);
     window.addEventListener("pointerdown", mouse, true);
     window.addEventListener("contextmenu", noMenu);
     return () => {
       window.removeEventListener("keydown", keys);
+      window.removeEventListener("keyup", keyUp, true);
+      window.removeEventListener("blur", hands.allUp);
       window.removeEventListener("pointerdown", mouse, true);
       window.removeEventListener("contextmenu", noMenu);
     };
-  }, [toggle, making, space, dj.last]);
+  }, [toggle, making, space, dj.last, bank, letters, choosePad]);
 
+  const song = inBooth ? null : now.current;
+  const tune = outside.on ? outside.title : song ? `${song.title}${song.bpm ? `, ${Math.round(song.bpm)} BPM` : ""}` : "";
   const canPlay = outside.on ? outside.canToggle : !!now.current || now.queue.length > 0 || inView.length > 0;
   const nameOf = (list: ListId) => (list === null ? "All songs" : (lists.find((l) => l.id === list)?.name ?? "All songs"));
   const played = useMemo(() => new Set(now.played), [now.played]);
@@ -622,14 +684,11 @@ function Player({ start }: { start: Everything }) {
           sound={sound}
           onSound={changeSound}
           onToggle={toggle}
-          turntables={!!view.turntables}
-          onTurntables={() => change({ turntables: !view.turntables })}
-          options={page === "options"}
-          onOptions={() => goTo(page === "options" ? null : "options")}
-          onLayouts={showLayouts}
-          onVisuals={openVisuals}
-          onMake={make}
+          menu={!!menu?.main}
+          onMenu={showMain}
           onGrab={() => working.grab(view.grab ?? GRAB)}
+          cable={cable}
+          onCable={() => attempt(engine.cable(!cable.on).then(() => say(cable.on ? "Other apps are playing as usual again." : "Your browser and other apps now play through the Groovebox, so Grab can catch them.")))}
           dj={dj.on}
           onDj={dj.turnOn}
         />
@@ -683,7 +742,7 @@ function Player({ start }: { start: Everything }) {
               {spinning && <Turntables arm={view.arm ?? true} now={now} position={position} stale={placed !== now.number} />}
               {spinning && <Edge name="Height of the turntables" which={tables} holder=".middle" area=".turntables" />}
               {page === "options" ? (
-                <Options view={view} cable={cable} attempt={attempt} onChange={change} onClose={() => goTo(null)} />
+                <Options theming={{ onMenu: setMenu, onAsk: setQuestion, say }} view={view} cable={cable} attempt={attempt} onChange={change} onClose={() => goTo(null)} />
               ) : page === "bands" ? (
                 <Bands off={notOurs} sound={sound} onSound={changeSound} onPresets={(e) => showPresets(e, true)} reach={view.reach ?? "near"} onReach={(reach) => change({ reach })} onClose={() => goTo(null)} />
               ) : page === "effects" ? (
@@ -691,7 +750,7 @@ function Player({ start }: { start: Everything }) {
               ) : page === "studio" ? (
                 <Studio making={groove} grid={view.snap ?? "beats"} onGrid={(snap) => change({ snap })} onEdit={working.open} onMenu={setMenu} onAsk={setQuestion} say={say} />
               ) : page === "sampler" ? (
-                <Sampler working={working} grid={view.grid ?? GRID} onGrid={(grid) => change({ grid })} grab={view.grab ?? GRAB} onGrab={(grab) => change({ grab })} onMenu={setMenu} onAsk={setQuestion} say={say} />
+                <Sampler working={working} tune={tune} look={look} onLook={(sampler) => change({ sampler })} letters={!!view.padKeys} onLetters={(padKeys) => change({ padKeys })} onClose={() => openPage(null)} grid={view.grid ?? GRID} onGrid={(grid) => change({ grid })} grab={view.grab ?? GRAB} onGrab={(grab) => change({ grab })} onMenu={setMenu} onAsk={setQuestion} say={say} />
               ) : (
                 <Songs
                   title={nameOf(view.list)}
@@ -760,6 +819,7 @@ function Player({ start }: { start: Everything }) {
         />
       )}
       {menu && <Menu menu={menu} onClose={() => setMenu(null)} />}
+      <Tips />
       {question && <Ask question={question} onClose={() => setQuestion(null)} />}
       {listFor && <Naming title="New list" label="Name of the list" yes="Make list" text={() => `${plural(listFor.length, "song")} will go in it.`} onClose={() => setListFor(null)} onName={(name) => newList(name, listFor)} />}
       {namingLayout && (
@@ -769,7 +829,7 @@ function Player({ start }: { start: Everything }) {
           yes="Save"
           text={(name) => (isTaken(name, view.layouts ?? []) ? "You have one with that name, and this will take its place." : "It keeps which areas are showing, and how big they are.")}
           onClose={() => setNamingLayout(false)}
-          onName={(name) => change({ layouts: keepNamed(view.layouts ?? [], saveAs(name, { page, turntables: !!view.turntables, folded: layout.folded, big }, layout.sizes)) })}
+          onName={(name) => change({ layouts: keepNamed(view.layouts ?? [], saveAs(name, { page, turntables: !!view.turntables, folded: layout.folded, big }, layout.sizes, look)) })}
         />
       )}
       {namingPreset !== null && (

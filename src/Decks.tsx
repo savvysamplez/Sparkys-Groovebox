@@ -5,10 +5,7 @@ import { useArea } from "./Area";
 import { Icon } from "./icons";
 import { useZoom, ZoomBar, ZoomButtons } from "./Zoom";
 import { follow, type Span } from "./span";
-
-const PLAYED = "#7cbcff";
-const AHEAD = "#508bca";
-const NEXT = "#ffb066";
+import { useDrawings } from "./themed";
 
 function howItMixes(mix: Mix, waiting: boolean, byHand: boolean) {
   const length = Math.round(mix.mixEnd - mix.mixStart);
@@ -107,10 +104,11 @@ export function Decks({ now, position, waiting }: { now: Now; position: number; 
 
   // The picture is drawn once for each plan, bright and dim, so moving along it is cheap.
   const pictures = useRef<HTMLCanvasElement[]>([]);
+  const look = useDrawings();
   const { width, height } = size;
   const scale = window.devicePixelRatio || 1;
   useEffect(() => {
-    pictures.current = [PLAYED, AHEAD].map((colour) => {
+    pictures.current = [look.played, look.ahead].map((colour) => {
       const picture = document.createElement("canvas");
       picture.width = width * scale;
       picture.height = height * scale;
@@ -123,12 +121,12 @@ export function Decks({ now, position, waiting }: { now: Now; position: number; 
       if (mix) {
         const [left, right] = [place(start), place(end)];
         const wash = c.createLinearGradient(left, 0, right, 0);
-        wash.addColorStop(0, "#7cbcff24");
-        wash.addColorStop(1, "#ffb06624");
+        wash.addColorStop(0, `${look.wave}24`);
+        wash.addColorStop(1, `${look.next}24`);
         c.fillStyle = wash;
         c.fillRect(left, 4, right - left, height - 8);
       }
-      c.fillStyle = "#525966";
+      c.fillStyle = look.rim;
       c.fillRect(0, height / 2 - 0.5, width, 1);
       drawSong(c, box, {
         outline: outlineOf(current), from: 0, to: Math.min(end, current.seconds), offset: 0, colour,
@@ -137,16 +135,16 @@ export function Decks({ now, position, waiting }: { now: Now; position: number; 
       if (mix && next) {
         // Past the mix the next song is back at its own speed, so it's lined up from there.
         const offset = total - next.seconds + slid;
-        drawSong(c, box, { outline: outlineOf(next), from: start, to: total, offset, colour: NEXT, fade: (t) => Math.sin((across(t) * Math.PI) / 2) });
+        drawSong(c, box, { outline: outlineOf(next), from: start, to: total, offset, colour: look.next, fade: (t) => Math.sin((across(t) * Math.PI) / 2) });
         const [left, right] = [place(start), place(end)];
-        c.strokeStyle = "#cdd3db";
+        c.strokeStyle = look.pale;
         c.setLineDash([3, 4]);
         c.beginPath();
         for (const x of [left, right]) c.moveTo(x, 4), c.lineTo(x, height - 4);
         c.stroke();
         c.setLineDash([]);
         c.lineWidth = 2;
-        for (const [stroke, from, to] of [["#96cbff", 8, height - 8], ["#ffc28a", height - 8, 8]] as const) {
+        for (const [stroke, from, to] of [[look.mixOut, 8, height - 8], [look.mixIn, height - 8, 8]] as const) {
           const half = (left + right) / 2;
           c.strokeStyle = stroke;
           c.beginPath();
@@ -157,7 +155,7 @@ export function Decks({ now, position, waiting }: { now: Now; position: number; 
       }
       return picture;
     });
-  }, [current, next, planned, draft, total, width, height, scale, view.from, view.to, fine]);
+  }, [current, next, planned, draft, total, width, height, scale, view.from, view.to, fine, look]);
 
   const x = total > 0 ? place(Math.min(total, position)) : 0;
   useEffect(() => {
@@ -172,17 +170,17 @@ export function Decks({ now, position, waiting }: { now: Now; position: number; 
     if (split < dim.width) c.drawImage(dim, split, 0, dim.width - split, dim.height, split, 0, dim.width - split, dim.height);
     if (x < -1 || x > width + 1) return; // the music is somewhere that isn't showing
     c.scale(scale, scale);
-    c.fillStyle = "white";
+    c.fillStyle = look.needle;
     c.fillRect(x - 1, 20, 2, height - 22);
     const label = `${clock(position)} / ${clock(current.seconds)}`;
     c.font = '650 13px "Segoe UI", system-ui, sans-serif';
     const wide = c.measureText(label).width + 18;
     const left = Math.min(width - wide, Math.max(0, x - wide / 2));
-    c.fillStyle = "#eef0f4";
+    c.fillStyle = look.ink;
     c.beginPath();
     c.roundRect(left, 0, wide, 21, 4);
     c.fill();
-    c.fillStyle = "#111317";
+    c.fillStyle = look.ground;
     c.fillText(label, left + 9, 15);
   });
 

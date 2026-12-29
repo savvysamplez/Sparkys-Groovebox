@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { engine, type Outside, type Site } from "./engine";
+import { drawings } from "./themed";
 import { useArea } from "./Area";
 import { Icon } from "./icons";
 import { SITES, siteFrom } from "./sites";
@@ -133,7 +134,7 @@ function draw(canvas: HTMLCanvasElement, sound: Uint8Array) {
   const c = canvas.getContext("2d")!;
   c.setTransform(scale, 0, 0, scale, 0, 0);
   c.clearRect(0, 0, width, height);
-  c.strokeStyle = "#7cbcff";
+  c.strokeStyle = drawings().wave;
   c.lineWidth = 1.6;
   c.beginPath();
   for (let i = 0; i < 1024; i++) {

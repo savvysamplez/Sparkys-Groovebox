@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test tests/milk.test.ts tests/create.test.ts tests/maths.test.ts tests/online.test.ts tests/fade.test.ts tests/turntable.test.ts tests/zoom.test.ts tests/layouts.test.ts tests/groove.test.ts tests/shaping.test.ts tests/mixer.test.ts tests/plugins.test.ts",
+    "test": "node --test tests/milk.test.ts tests/create.test.ts tests/maths.test.ts tests/online.test.ts tests/fade.test.ts tests/turntable.test.ts tests/zoom.test.ts tests/layouts.test.ts tests/groove.test.ts tests/shaping.test.ts tests/mixer.test.ts tests/plugins.test.ts tests/sampler.test.ts tests/theme.test.ts",
     "tauri": "tauri",
     "app": "tauri dev"
   },
