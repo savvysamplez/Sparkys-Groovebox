@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { AREAS, areaFor, fold, isShowing, isTaken, keepNamed, pageOf, SAMPLERS, saveAs, settle, SUGGESTIONS, type Area, type Showing } from "../src/layouts.ts";
+import { AREAS, areaFor, fold, isShowing, isTaken, keepNamed, pageOf, SAMPLERS, saveAs, settle, SUGGESTIONS, windowsOf, type Area, type Showing } from "../src/layouts.ts";
 import { bigness, nextZoom, WINDOWS, WRITING, ZOOMS } from "../src/bigness.ts";
 import { LOOK } from "../src/look.ts";
 
@@ -15,10 +15,10 @@ test("the keys go back to the decks when the area in use goes away", () => {
 });
 
 test("only the area with the window to itself can be in use, and the buttons at the top", () => {
-  const big: Showing = { ...normal, page: "sampler", big: "sampler" };
-  assert.deepEqual(settle("sampler", big), { big: "sampler", active: "sampler" });
-  assert.deepEqual(settle("queue", big), { big: "sampler", active: "decks" });
-  assert.deepEqual(settle("decks", big), { big: "sampler", active: "decks" });
+  const big: Showing = { ...normal, page: "bands", big: "bands" };
+  assert.deepEqual(settle("bands", big), { big: "bands", active: "bands" });
+  assert.deepEqual(settle("queue", big), { big: "bands", active: "decks" });
+  assert.deepEqual(settle("decks", big), { big: "bands", active: "decks" });
 });
 
 test("an area that isn't there can't fill the window", () => {
@@ -27,17 +27,31 @@ test("an area that isn't there can't fill the window", () => {
   assert.equal(settle("turntables", { ...normal, page: "online", big: "turntables" }).big, null);
 });
 
+test("the sampler, the studio with its panels and the effects are never in the main window", () => {
+  const apart = (Object.keys(AREAS) as Area[]).filter((area) => AREAS[area].apart);
+  assert.deepEqual(apart.sort(), ["effects", "inserts", "master", "mixer", "sampler", "studio", "transport"]);
+  assert.deepEqual(apart.filter((area) => AREAS[area].within === "studio"), ["inserts", "master", "mixer", "transport"]);
+  for (const area of apart) {
+    assert.ok(AREAS[area].pops && !AREAS[area].grows && !AREAS[area].panel, area);
+    // One from before, when they could be in the main window.
+    const old = windowsOf({ name: "Old", page: pageOf(area), big: area, sizes: {} });
+    assert.deepEqual(old, { page: null, big: null, opens: area });
+    assert.deepEqual(windowsOf({ name: "Old", page: pageOf(area), sizes: {}, out: ["queue"] }).out, ["queue", area]);
+  }
+  assert.deepEqual(windowsOf({ name: "Sound", page: "bands", big: "bands", sizes: {}, out: [] }), { page: "bands", big: "bands", out: [], opens: null });
+  assert.deepEqual(windowsOf({ name: "Gone", page: "shortcuts" as never, sizes: {} }), { page: null, big: null, opens: null });
+});
+
 test("panels fold and unfold one at a time", () => {
   assert.deepEqual(fold(["left"], "right"), ["left", "right"]);
   assert.deepEqual(fold(["left", "right"], "left"), ["right"]);
 });
 
 test("a saved layout is what was showing, and the same name takes its place", () => {
-  const mine = saveAs("Party", { page: "sampler", turntables: true, folded: ["left"], big: "sampler" }, { wave: 200 });
-  assert.deepEqual(mine, { name: "Party", page: "sampler", turntables: true, big: "sampler", folded: ["left"], sizes: { wave: 200 } });
+  const mine = saveAs("Party", { page: "bands", turntables: true, folded: ["left"], big: "bands" }, { wave: 200 });
+  assert.deepEqual(mine, { name: "Party", page: "bands", turntables: true, big: "bands", folded: ["left"], sizes: { wave: 200 } });
   const other = saveAs("Quiet", normal, {}, LOOK);
-  assert.ok(!("big" in other) && !("look" in other), "how the sampler looks is only kept if it's showing");
-  assert.equal(saveAs("Pads", { ...normal, page: "sampler" }, {}, LOOK).look, LOOK);
+  assert.ok(!("big" in other) && !("look" in other), "how the sampler looks is only kept if it's open");
   const all = keepNamed(keepNamed([], mine), other);
   assert.ok(isTaken("PARTY", all) && !isTaken("Part", all));
   assert.deepEqual(keepNamed(all, { ...other, name: "party" }).map((l) => [l.name, l.page]), [["party", null], ["Quiet", null]]);
@@ -45,9 +59,11 @@ test("a saved layout is what was showing, and the same name takes its place", ()
 
 test("every suggested layout shows what it's for", () => {
   for (const s of [...SUGGESTIONS, ...SAMPLERS]) {
-    const showing: Showing = { page: s.page, turntables: s.turntables ?? false, folded: s.folded ?? [], big: s.big ?? null };
+    const { page, big, opens } = windowsOf(s);
+    const showing: Showing = { page, turntables: s.turntables ?? false, folded: s.folded ?? [], big };
     if (s.big) assert.ok(AREAS[s.big].grows && settle(s.big, showing).big === s.big, s.name);
-    assert.ok(isShowing((s.page ?? "songs") as Area, showing), s.name);
+    assert.ok(isShowing((page ?? "songs") as Area, showing), s.name);
+    assert.equal(opens ?? null, s.page === "sampler" || s.page === "studio" ? s.page : null, s.name);
   }
 });
 
@@ -67,21 +83,21 @@ test("a window is only for an area if that can have one", () => {
   assert.equal(pageOf("queue"), null);
 });
 
-test("three screens has the studio here, and the sampler and visuals in their own windows", () => {
-  const three = SUGGESTIONS.find((s) => s.name === "Three screens")!;
-  assert.deepEqual([three.big, three.out, three.visuals], ["studio", ["sampler"], true]);
+test("three screens has the DJ here, and the sampler and studio on the others", () => {
+  const three = windowsOf(SUGGESTIONS.find((s) => s.name === "Three screens")!);
+  assert.deepEqual([three.page, three.out], [null, ["sampler", "studio"]]);
   for (const { out = [], page } of SUGGESTIONS) assert.ok(out.every((area) => AREAS[area].pops && pageOf(area) !== page));
 });
 
 test("a saved layout remembers the windows, and how a sampler in its own one looks", () => {
-  const saved = saveAs("Desk", { ...normal, page: "studio" }, {}, LOOK, { out: ["sampler"], visuals: true });
+  const saved = saveAs("Desk", normal, {}, LOOK, { out: ["sampler"], visuals: true });
   assert.deepEqual([saved.out, saved.visuals, saved.look], [["sampler"], true, LOOK]);
 });
 
 test("the writing goes by the sizes that the windows really have", () => {
   const engine = readFileSync(new URL("../src-tauri/src/main.rs", import.meta.url), "utf8");
   const pair = String.raw`\(([\d.]+), ([\d.]+)\)`;
-  const areas = [...engine.matchAll(new RegExp(String.raw`^\s*\("(\w+)", "\w+", ${pair}, ${pair}\)`, "gm"))];
+  const areas = [...engine.matchAll(new RegExp(String.raw`^\s*\("(\w+)", "[\w ]+", ${pair}, ${pair}\)`, "gm"))];
   const real = Object.fromEntries(areas.map(([, name, a, b, c, d]) => [name, { usual: [+a, +b], least: [+c, +d] }]));
   const [main] = JSON.parse(readFileSync(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8")).app.windows;
   assert.deepEqual(WINDOWS, { main: { usual: [main.width, main.height], least: [main.minWidth, main.minHeight] }, ...real });

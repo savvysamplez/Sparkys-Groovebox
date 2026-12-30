@@ -4,11 +4,18 @@ import type { Page } from "./layouts";
 import { Fold, useArea } from "./Area";
 import { Equaliser } from "./Bands";
 import { Icon } from "./icons";
+import type { SavedSift } from "./sift";
 
 type Props = {
   songCount: number;
   lists: List[];
   showing: ListId | Page;
+  /** The filters that were saved, and the one that's in use. */
+  filters: SavedSift[];
+  filter: string | null;
+  onFilter: (filter: SavedSift) => void;
+  onRenameFilter: (from: string, to: string) => void;
+  onFilterMenu: (e: MouseEvent, filter: SavedSift, rename: () => void) => void;
   /** The equaliser only works on the player's own songs. */
   listening: boolean;
   sound: Sound;
@@ -22,9 +29,9 @@ type Props = {
   onPresets: (e: MouseEvent<HTMLElement>) => void;
 };
 
-const PAGES = [["online", "Online"], ["sampler", "Sampler"], ["studio", "Studio"], ["effects", "Effects"]] as const;
-
-export function Side({ songCount, lists, showing, listening, sound, onShow, onPage, onNewList, onRename, onMenu, onAddFolder, onSound, onPresets }: Props) {
+export function Side({ songCount, lists, showing, filters, filter, onFilter, onRenameFilter, onFilterMenu, listening, sound, onShow, onPage, onNewList, onRename, onMenu, onAddFolder, onSound, onPresets }: Props) {
+  /** The filter whose name is being typed. */
+  const [calling, setCalling] = useState<string | null>(null);
   /** The list whose name is being typed, or "new". */
   const [naming, setNaming] = useState<number | "new" | null>(null);
   return (
@@ -35,17 +42,15 @@ export function Side({ songCount, lists, showing, listening, sound, onShow, onPa
           <Fold panel="left" name="library" />
         </div>
         <nav aria-label="Library">
-          <button aria-current={showing === null ? "page" : undefined} onClick={() => onShow(null)} onContextMenu={(e) => onMenu(e, null, () => {})}>
+          <button aria-current={showing === null && filter === null ? "page" : undefined} onClick={() => onShow(null)} onContextMenu={(e) => onMenu(e, null, () => {})}>
             <Icon name="music" />
             <span className="name">All songs</span>
             <small>{songCount.toLocaleString("en-GB")}</small>
           </button>
-          {PAGES.map(([page, name]) => (
-            <button key={page} aria-current={showing === page ? "page" : undefined} onClick={() => onPage(page)}>
-              <Icon name={page} />
-              <span className="name">{name}</span>
-            </button>
-          ))}
+          <button aria-current={showing === "online" ? "page" : undefined} onClick={() => onPage("online")}>
+            <Icon name="online" />
+            <span className="name">Online</span>
+          </button>
           {lists.map((list) =>
             naming === list.id ? (
               <NameBox key={list.id} start={list.name} onDone={(name) => (setNaming(null), name && onRename(list.id, name))} />
@@ -59,6 +64,16 @@ export function Side({ songCount, lists, showing, listening, sound, onShow, onPa
                 <Icon name="list" />
                 <span className="name">{list.name}</span>
                 <small>{list.songs.length.toLocaleString("en-GB")}</small>
+              </button>
+            ),
+          )}
+          {filters.map((one) =>
+            calling === one.name ? (
+              <NameBox key={`f${one.name}`} start={one.name} label="Name of the filter" onDone={(name) => (setCalling(null), name && name !== one.name && onRenameFilter(one.name, name))} />
+            ) : (
+              <button key={`f${one.name}`} aria-current={filter === one.name ? "page" : undefined} onClick={() => onFilter(one)} onContextMenu={(e) => onFilterMenu(e, one, () => setCalling(one.name))}>
+                <Icon name="search" />
+                <span className="name">{one.name}</span>
               </button>
             ),
           )}
@@ -82,7 +97,7 @@ export function Side({ songCount, lists, showing, listening, sound, onShow, onPa
   );
 }
 
-function NameBox({ start, onDone }: { start: string; onDone: (name: string) => void }) {
+function NameBox({ start, label = "Name of the list", onDone }: { start: string; label?: string; onDone: (name: string) => void }) {
   const [name, setName] = useState(start);
   return (
     <input
@@ -90,8 +105,8 @@ function NameBox({ start, onDone }: { start: string; onDone: (name: string) => v
       autoFocus
       value={name}
       maxLength={60}
-      aria-label="Name of the list"
-      placeholder="Name of the list"
+      aria-label={label}
+      placeholder={label}
       onFocus={(e) => e.target.select()}
       onChange={(e) => setName(e.target.value)}
       onBlur={() => onDone(name.trim())}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { closer, fit, follow, slide } from "../src/span.ts";
+import { closer, fit, follow, glide, slide } from "../src/span.ts";
 import { beatsIn, firstPart, gridLines, mark, move, moveBeats, snap, toSample, toSound } from "../src/snippet.ts";
 
 const all = { from: 0, to: 200 };
@@ -94,4 +94,28 @@ test("places match after turning it round and changing its speed", () => {
     near(toSound(edit, 0), reverse ? 10 : 4);
     near(toSample(edit, toSound(edit, 2.5)), 2.5);
   }
+});
+
+test("the part that's picked can be longer, looser or all of it", () => {
+  const times = Array.from({ length: 60 }, (_, i) => 0.25 + i * 0.5);
+  const rhythm = { times, bars: times.map((_, i) => i % 4 === 0), bpm: 120 };
+  const long = (bars: number) => { const { from, to } = firstPart(30, rhythm, bars); return to - from; };
+  near(long(1), 2);
+  near(long(2), 4);
+  near(long(8), 16);
+  assert.deepEqual(firstPart(30, rhythm, 0), { from: 0, to: 30 });
+  assert.deepEqual(firstPart(30, rhythm, 2, false), { from: 26, to: 30 });
+  assert.deepEqual(firstPart(3, rhythm, 4, false), { from: 0, to: 3 });
+  // How long before the beat it cuts goes for everything that catches on one.
+  near(firstPart(30, rhythm, 4, true, 0).to % 0.5, 0.25);
+  near(snap(5.2, times, 1, 0.02), 5.23);
+  near(move({ from: 1, to: 9 }, "from", 5.2, 30, times, 1, 0).from, 5.25);
+});
+
+test("sliding along keeps the music in the middle, unless you're looking somewhere else", () => {
+  const view = { from: 100, to: 120 };
+  assert.deepEqual(glide(view, 200, 112, 113), { from: 103, to: 123 });
+  assert.deepEqual(glide({ from: 0, to: 20 }, 200, 3, 4), { from: 0, to: 20 });
+  assert.deepEqual(glide({ from: 180, to: 200 }, 200, 196, 197), { from: 180, to: 200 });
+  assert.equal(glide(view, 200, 50, 51), view);
 });

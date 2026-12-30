@@ -17,7 +17,8 @@ use groovebox_engine::{
 };
 use groovebox_player::{
     dj::{self, Ask, Desk, Now},
-    finder::Finder,
+    finder::{Finder, BY_ITSELF},
+    inserts,
     library::Library,
     sampler::Sampler,
     studio::Studio,
@@ -76,6 +77,8 @@ pub struct Rig {
     pub sampler: Sampler,
     pub studio: Studio,
     pub notices: Arc<Mutex<Vec<String>>>,
+    /// What the studio's plugins said.
+    pub said: Arc<Mutex<Vec<inserts::News>>>,
     deck: Deck,
     /// Plays at about real speed, for things that need planning while the music goes on.
     pub slowly: bool,
@@ -83,7 +86,17 @@ pub struct Rig {
 }
 
 impl Rig {
+    /// With beats found by themselves, unless that's been changed.
     pub fn new(database: &Path) -> Rig {
+        let library = Library::open(database).unwrap();
+        if library.setting::<Option<bool>>(BY_ITSELF).is_none() {
+            library.save_setting(BY_ITSELF, &true).unwrap();
+        }
+        Rig::as_installed(database)
+    }
+
+    /// Just as it is for someone who has never used it.
+    pub fn as_installed(database: &Path) -> Rig {
         let library = Arc::new(Library::open(database).unwrap());
         let (deck, controls, commands, returned) = deck();
         controls.set_volume(1.0);
@@ -98,9 +111,13 @@ impl Rig {
         let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../models");
         let samples = database.with_file_name("My Samples");
         let sampler = Sampler::start(samples, models.clone(), library.clone(), desk.clone(), commands.clone());
-        let studio = Studio::new(database.with_file_name("My Grooves"), desk.clone(), commands);
+        let said: Arc<Mutex<Vec<inserts::News>>> = Arc::default();
+        let studio = Studio::new(database.with_file_name("My Grooves"), desk.clone(), commands, {
+            let said = said.clone();
+            move |news| said.lock().unwrap().push(news)
+        });
         let finder = Finder::start(library.clone(), desk.clone(), models, tell);
-        Rig { library, desk, finder, sampler, studio, notices, deck, slowly: false, heard: Vec::new() }
+        Rig { library, desk, finder, sampler, studio, notices, said, deck, slowly: false, heard: Vec::new() }
     }
 
     pub fn now(&self) -> Now {
@@ -144,6 +161,18 @@ impl Rig {
             self.deck.render(&mut sound);
             all.extend(sound);
             sleep(Duration::from_millis(1));
+        }
+        all
+    }
+
+    /// The same, in as long as it takes to hear, which the user's plugins need.
+    pub fn hear(&mut self, seconds: f64) -> Vec<Frame> {
+        let (clock, mut all) = (Instant::now(), Vec::new());
+        while all.len() < (seconds * RATE) as usize {
+            let mut sound = vec![[0.0; 2]; 480];
+            self.deck.render(&mut sound);
+            all.extend(sound);
+            sleep(Duration::from_secs_f64(all.len() as f64 / RATE).saturating_sub(clock.elapsed()));
         }
         all
     }

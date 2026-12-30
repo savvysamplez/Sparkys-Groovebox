@@ -7,6 +7,7 @@ import { drawings } from "./themed";
 import { useArea } from "./Area";
 import { Icon } from "./icons";
 import { SITES, siteFrom } from "./sites";
+import { useSettings } from "./using";
 
 type Props = {
   outside: Outside;
@@ -18,6 +19,8 @@ type Props = {
 };
 
 export function Online({ outside, mine, onMine, onOpen, onListen, onForget }: Props) {
+  /** Clicking one opens it in the web browser. */
+  const away = useSettings().sitesIn === "browser";
   const [typed, setTyped] = useState("");
   const [wrong, setWrong] = useState(false);
   const add = (e: FormEvent) => {
@@ -30,10 +33,10 @@ export function Online({ outside, mine, onMine, onOpen, onListen, onForget }: Pr
   };
   const tile = (site: Site, own: boolean) => (
     <div className="site" key={site.address}>
-      <button className="box" title={site.address} onClick={() => onOpen(site, false)}>
+      <button className="box" title={site.address} onClick={() => onOpen(site, away)}>
         <span className="name">{site.name}</span>
       </button>
-      <button aria-label={`Open ${site.name} in your web browser`} title="Open in your web browser instead" onClick={() => onOpen(site, true)}>
+      <button aria-label={`Open ${site.name} in ${away ? "the Groovebox" : "your web browser"}`} title={`Open in ${away ? "the Groovebox" : "your web browser"} instead`} onClick={() => onOpen(site, !away)}>
         <Icon name="popOut" />
       </button>
       {own && (
@@ -58,7 +61,7 @@ export function Online({ outside, mine, onMine, onOpen, onListen, onForget }: Pr
         </div>
         <h3>Music sites</h3>
         <p className="muted">
-          Each opens in its own window, where you sign in to your own account. If a site won’t let you sign in there, use the arrow to open it in your web browser.
+          {away ? "Each opens in your web browser. Use the arrow to open one in a window of the Groovebox’s own instead." : "Each opens in its own window, where you sign in to your own account. If a site won’t let you sign in there, use the arrow to open it in your web browser."}
         </p>
         <div className="sites">
           {SITES.map((s) => tile(s, false))}

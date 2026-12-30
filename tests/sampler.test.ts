@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addCut, cutOfPad, cutOfWork, cutsOnPads, evenCuts, fillPads, freePads, numberPads, padOf, PADS, padExtras, piecesOf, plainPad, unfillPads, WHOLE } from "../src/chops.ts";
+import { addCut, cutOfPad, cutOfWork, cutsOnPads, evenCuts, fillPads, freePads, isFree, numberPads, padOf, PADS, padExtras, piecesOf, plainPad, unfillPads, WHOLE } from "../src/chops.ts";
 import type { Edit, Pad } from "../src/engine.ts";
 import { colourOf, controlsOf, LOOK, SIXTEEN, withControls } from "../src/look.ts";
+import { notTaken, songName, withBpm } from "../src/named.ts";
 import { LETTERS, makeHands, padOfKey } from "../src/press.ts";
 
 const edit: Edit = { from: 2, to: 6, reverse: false, speed: 1, fade: 0 };
@@ -146,4 +147,44 @@ test("what's open in the sampler plays from its own file, unless it has to be sa
   assert.deepEqual(cutOfWork(saved, { ...edit, from: 3 }, 1), { ...edit, from: 1, to: 4, gain: 1 });
   assert.equal(cutOfWork(saved, { ...edit, from: 1 }, 1), null, "that isn't in the file");
   assert.equal(cutOfWork({ edit: changed, gain: 1 }, { ...changed, speed: 1 }, 1), null, "the file has the old speed in it");
+});
+
+test("filling can be kept to the empty pads, or to one bank", () => {
+  const own = plainPad("own");
+  const old = { ...plainPad("a"), part: [0, 1] as [number, number], piece: 1 };
+  const pads = [own, old, null, { ...own, keep: true }, null, ...Array(11).fill(null)];
+  const pieces = piecesOf(edit, [3, 4]);
+  // Its own old pieces go, so filling twice doesn't use twice as many.
+  const { pads: now, first, used } = fillPads(pads, "a", pieces, { on: "empty" });
+  assert.deepEqual([first, used], [1, 3]);
+  assert.deepEqual([now[0], now[3]], [pads[0], pads[3]]);
+  assert.deepEqual(now.map((p) => p?.piece ?? 0).slice(0, 6), [0, 1, 2, 0, 3, 0]);
+  assert.deepEqual(unfillPads(now, pads, "a"), pads);
+  assert.equal(freePads(pads, "empty", 0, "a"), 14);
+  assert.equal(freePads(pads, "empty", 0, "b"), 13);
+  const second = fillPads(pads, "a", pieces, { on: "bank", bank: 1 });
+  assert.equal(second.first, 8);
+  assert.deepEqual(second.pads.slice(0, 8), pads.slice(0, 8));
+  assert.equal(freePads(pads, "bank", 0), 7);
+  assert.ok(isFree(own, 0) && !isFree({ ...own, keep: true }, 0));
+});
+
+test("new pads start the way they're wanted", () => {
+  const start = { hold: true, repeat: "round" as const, volume: 0.8 };
+  assert.deepEqual(plainPad("a", start), { ...plainPad("a"), ...start });
+  const { pads } = fillPads(empty(), "a", piecesOf(edit, [3]), { start });
+  assert.deepEqual(pads[1], { ...plainPad("a", start), part: [1, 4], piece: 2 });
+});
+
+test("samples can be named after the song and the time", () => {
+  const at = new Date(2026, 11, 30, 21, 5).getTime();
+  assert.equal(songName("Blue Monday", at), "Blue Monday 21-05");
+  assert.equal(songName("", at), "Grab 21-05");
+  assert.equal(songName(undefined, undefined), "");
+  assert.equal(withBpm("Loop", 123.6), "Loop 124 BPM");
+  assert.equal(withBpm("Loop 124 BPM", 124), "Loop 124 BPM");
+  assert.equal(withBpm("Loop", null), "Loop");
+  assert.ok(withBpm("x".repeat(60), 124).length <= 60 && songName("y".repeat(90), at).length <= 60);
+  assert.equal(notTaken("Loop", ["loop", "Loop 2"]), "Loop 3");
+  assert.equal(notTaken("Loop", ["Other"]), "Loop");
 });

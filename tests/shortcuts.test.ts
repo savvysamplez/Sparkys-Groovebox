@@ -40,11 +40,11 @@ test("no set has the same key for two things that can be reached at once", () =>
 
 test("every key in a set was found on one of the maker's own pages", () => {
   const from: Partial<Record<ActionId, string>> = {
-    play: "play_stop", grab: "record", search: "find_or_search", options: "preferences", shortcuts: "show_all_commands", library: "show_browser", bands: "show_mixer", effects: "show_device_or_effects",
+    play: "play_stop", grab: "record", search: "find_or_search", options: "preferences", shortcuts: "show_all_commands", library: "show_browser", mixer: "show_mixer", soloTrack: "solo_track", effects: "show_device_or_effects",
     bigger: "whole_interface_zoom_in", smaller: "whole_interface_zoom_out", undo: "undo", save: "save", fresh: "new_project", open: "open_project", finish: "export_or_render", again: "duplicate", remove: "delete",
     loop: "loop_on_off", snap: "snap_on_off", finer: "grid_narrower", wider: "grid_wider", left: "nudge_left", right: "nudge_right", leftSlow: "nudge_fine_left", rightSlow: "nudge_fine_right", begin: "go_to_start",
     redo: "redo", cutOut: "cut", copy: "copy", paste: "paste", split: "split_at_cursor", cut: "split_at_cursor", reverse: "reverse", muteTrack: "mute_track", addTrack: "new_audio_track", zoomIn: "zoom_in_horizontal", zoomOut: "zoom_out_horizontal", zoomAll: "zoom_to_fit_all",
-    letters: "computer_keyboard_as_piano_on_off", full: "full_screen",
+    letters: "computer_keyboard_as_piano_on_off", synthKeys: "computer_keyboard_as_piano_on_off", full: "full_screen",
   };
   const plain = (key: string) => key.replace(" Arrow", "").replace(/Plus$/, "+").replace(/Minus$/, "-");
   for (const set of SETS.slice(1)) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { correct, firstFrom, freshMixer, gainText, meter, percent, placeAt, toneText, turned, withStrip, zoomed, ZOOM, type Clock } from "../src/mixer.ts";
+import { correct, firstFrom, freshMixer, gainText, leftText, loopSize, loopText, meter, percent, placeAt, toneText, turned, withStrip, zoomed, ZOOM, type Clock } from "../src/mixer.ts";
 
 test("the wave runs smoothly between answers from the engine", () => {
   let clock: Clock | null = null;
@@ -29,7 +29,8 @@ test("it finds the beats in view", () => {
 
 test("the knobs say what they do", () => {
   assert.deepEqual([1, 1.0004, 1.052, 0.92].map(percent), ["0.0%", "0.0%", "+5.2%", "−8.0%"]);
-  assert.deepEqual([0, 1, -0.5, -1].map(toneText), ["0 dB", "+6.0 dB", "−12.0 dB", "Off"]);
+  assert.deepEqual([134.65, 59.99, 0, -1].map((s) => leftText(s)), ["2:14.6", "0:59.9", "0:00.0", "0:00.0"]);
+  assert.deepEqual([0, 1, -0.5, -1].map((knob) => toneText(knob)), ["0 dB", "+6.0 dB", "−12.0 dB", "Off"]);
   assert.deepEqual([0, 0.5, -1].map(gainText), ["0 dB", "+6.0 dB", "−12.0 dB"]);
   assert.equal(meter(1), 1);
   assert.equal(meter(0), 0);
@@ -42,6 +43,11 @@ test("the mixer starts with the song that's playing heard, and one side changes 
   const old = freshMixer(false);
   const mixer = withStrip(old, 1, { fader: 0.2 });
   assert.deepEqual([mixer.strips[0].fader, mixer.strips[1].fader, old.strips[1].fader], [1, 0.2, 1]);
+});
+
+test("a loop doubles and halves, and stops at either end", () => {
+  assert.deepEqual([loopSize(4, 1), loopSize(1, -1), loopSize(32, 1), loopSize(0.25, -1)], [8, 0.5, 32, 0.25]);
+  assert.deepEqual([0.25, 0.5, 4].map(loopText), ["¼", "½", "4"]);
 });
 
 test("a record turns the short way, and zooming has its limits", () => {

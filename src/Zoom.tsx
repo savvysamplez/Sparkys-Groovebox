@@ -4,13 +4,14 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent, type RefOb
 import { Icon } from "./icons";
 import { closer, fit, slide, type Span } from "./span";
 
-/** `shortest` is the fewest seconds it can show. While it's `frozen`, the view stays put. */
-export function useZoom(box: RefObject<HTMLElement | null>, total: number, shortest: number, frozen = false) {
+/** `shortest` is the fewest seconds it can show. While it's `frozen`, the view stays put.
+ * With `scrolls`, the wheel moves the page, and only zooms with Ctrl or goes along with Shift. */
+export function useZoom(box: RefObject<HTMLElement | null>, total: number, shortest: number, frozen = false, scrolls = false) {
   const [span, setSpan] = useState<Span | null>(null);
   const fitted = span && fit(span, total);
   const view = fitted ?? { from: 0, to: total };
-  const latest = useRef({ total, shortest, frozen, zoomed: false });
-  latest.current = { total, shortest, frozen, zoomed: fitted !== null };
+  const latest = useRef({ total, shortest, frozen, scrolls, zoomed: false });
+  latest.current = { total, shortest, frozen, scrolls, zoomed: fitted !== null };
 
   const change = useCallback((work: (view: Span, total: number) => Span | null) => {
     const { total, frozen } = latest.current;
@@ -29,6 +30,7 @@ export function useZoom(box: RefObject<HTMLElement | null>, total: number, short
     el.dataset.zooms = ""; // so that Ctrl and the wheel can come here, in writing.ts
     const wheel = (e: WheelEvent) => {
       const across = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      if (latest.current.scrolls && !across && !e.ctrlKey) return;
       // With all of it showing there's nowhere to go, so the page can scroll instead.
       if (!latest.current.zoomed && (across || e.deltaY > 0)) return;
       e.preventDefault();

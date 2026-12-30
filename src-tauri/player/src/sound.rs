@@ -18,41 +18,87 @@ use groovebox_engine::{
     deck::{Controls, Deck},
     Frame, SAMPLE_RATE,
 };
+use serde::{Deserialize, Serialize};
 
-/// An open sound device stops Windows sleeping, so it's closed after this long paused.
-const LINGER: Duration = Duration::from_secs(10);
+/// An open sound device stops Windows sleeping, so it's closed after this many seconds paused.
+const LINGER: u64 = 10;
 /// Longer while the sampler or the DJ decks are showing, so the first press isn't late.
 const READY: Duration = Duration::from_secs(5 * 60);
 
+/// How the user wants the sound to come out.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Output {
+    /// Which speakers to use, or the ones Windows is set to.
+    pub speakers: Option<String>,
+    /// Both sides play the same.
+    pub mono: bool,
+    /// The PC stays awake for as long as the app is open, and not only while it plays.
+    pub awake: bool,
+    /// The screen stays on while music plays.
+    pub screen: bool,
+    /// How many seconds the sound device stays open once everything is paused.
+    pub linger: u64,
+}
+
+impl Default for Output {
+    fn default() -> Self {
+        Self { speakers: None, mono: false, awake: false, screen: false, linger: LINGER }
+    }
+}
+
+/// Something to play through. Its `id` stays the same when it's unplugged and put back.
+#[derive(Clone, Debug, Serialize)]
+pub struct Speakers {
+    pub id: String,
+    pub name: String,
+}
+
+/// Every pair of speakers or headphones that's here now.
+pub fn speakers() -> Vec<Speakers> {
+    let all = cpal::default_host().output_devices().into_iter().flatten();
+    let mut all: Vec<_> = all.filter_map(|d| Some(Speakers { id: d.id().ok()?.to_string(), name: d.description().ok()?.name().to_string() })).collect();
+    all.sort_by_key(|s| s.name.to_lowercase());
+    all
+}
+
 /// Runs the sound on a thread of its own, opening and closing the device as needed.
 /// `failed` hears about it when there's nothing to play through.
-pub fn start(deck: Deck, controls: Arc<Controls>, failed: impl Fn(String) + Send + 'static) {
+pub fn start(deck: Deck, controls: Arc<Controls>, output: Arc<Mutex<Output>>, failed: impl Fn(String) + Send + 'static) {
     let deck = Arc::new(Mutex::new(deck));
-    let lost = Arc::new(AtomicBool::new(false));
+    let (lost, mono) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     // A sound stream has to stay on the thread that made it.
     thread::spawn(move || {
         let mut stream: Option<Stream> = None;
         let mut last_played = Instant::now();
-        let (mut awake, mut was_ready) = (false, false);
+        let (mut awake, mut was_ready) = ((false, false), false);
+        let mut using = None;
         loop {
+            let Output { speakers, mono: one, awake: always, screen, linger } = output.lock().unwrap().clone();
+            mono.store(one, Relaxed);
+            if using != speakers {
+                // It opens on the new ones straight away if anything is playing.
+                (using, stream) = (speakers, None);
+            }
             let playing = controls.playing.load(Relaxed) || controls.sampling.load(Relaxed);
             let ready = controls.ready.load(Relaxed) || controls.booth.load(Relaxed);
             let now_ready = ready && !std::mem::replace(&mut was_ready, ready);
-            if playing != awake {
-                keep_awake(playing);
-                awake = playing;
+            let wanted = (playing || always, playing && screen);
+            if wanted != awake {
+                keep_awake(wanted.0, wanted.1);
+                awake = wanted;
             }
             // Other apps keep the PC awake themselves while they play.
             let playing = playing || controls.piping();
             if playing || now_ready {
                 last_played = Instant::now();
             }
-            if lost.swap(false, Relaxed) || (stream.is_some() && last_played.elapsed() > if ready { READY } else { LINGER }) {
+            if lost.swap(false, Relaxed) || (stream.is_some() && last_played.elapsed() > Duration::from_secs(linger).max(if ready { READY } else { Duration::ZERO })) {
                 stream = None;
                 deck.lock().unwrap_or_else(|e| e.into_inner()).hush();
             }
             if (playing || now_ready) && stream.is_none() {
-                match open_stream(&deck, &lost) {
+                match open_stream(using.as_deref(), &deck, &lost, &mono) {
                     Ok(opened) => stream = Some(opened),
                     Err(_) if !playing => {}
                     Err(e) => {
@@ -73,29 +119,36 @@ pub fn start(deck: Deck, controls: Arc<Controls>, failed: impl Fn(String) + Send
     });
 }
 
-/// Stops the PC going to sleep in the middle of a song. The screen can still turn off.
-fn keep_awake(on: bool) {
+/// Stops the PC going to sleep in the middle of a song. The screen can still turn off, unless that's to stay on too.
+fn keep_awake(on: bool, screen: bool) {
     #[cfg(windows)]
     unsafe {
-        use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
-        SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS });
+        use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED};
+        SetThreadExecutionState(ES_CONTINUOUS | if on { ES_SYSTEM_REQUIRED } else { 0 } | if screen { ES_DISPLAY_REQUIRED } else { 0 });
     }
     #[cfg(not(windows))]
-    let _ = on;
+    let _ = (on, screen);
 }
 
-fn open_stream(deck: &Arc<Mutex<Deck>>, lost: &Arc<AtomicBool>) -> Result<Stream> {
-    let device = cpal::default_host()
-        .default_output_device()
-        .context("No speakers or headphones were found")?;
+/// With speakers that aren't plugged in, it plays through the ones Windows is set to.
+fn open_stream(speakers: Option<&str>, deck: &Arc<Mutex<Deck>>, lost: &Arc<AtomicBool>, mono: &Arc<AtomicBool>) -> Result<Stream> {
+    let host = cpal::default_host();
+    let chosen = speakers.and_then(|id| host.device_by_id(&id.parse().ok()?));
+    if let Some(stream) = chosen.and_then(|device| open_on(&device, deck, lost, mono).ok()) {
+        return Ok(stream);
+    }
+    open_on(&host.default_output_device().context("No speakers or headphones were found")?, deck, lost, mono)
+}
+
+fn open_on(device: &cpal::Device, deck: &Arc<Mutex<Deck>>, lost: &Arc<AtomicBool>, mono: &Arc<AtomicBool>) -> Result<Stream> {
     let default = device.default_output_config().context("The sound device couldn't be opened")?;
     let mut config: StreamConfig = default.config();
     config.sample_rate = SAMPLE_RATE;
     let build = |config: StreamConfig| match default.sample_format() {
-        SampleFormat::F32 => build::<f32>(&device, config, deck, lost),
-        SampleFormat::I16 => build::<i16>(&device, config, deck, lost),
-        SampleFormat::I32 => build::<i32>(&device, config, deck, lost),
-        SampleFormat::U8 => build::<u8>(&device, config, deck, lost),
+        SampleFormat::F32 => build::<f32>(device, config, deck, lost, mono),
+        SampleFormat::I16 => build::<i16>(device, config, deck, lost, mono),
+        SampleFormat::I32 => build::<i32>(device, config, deck, lost, mono),
+        SampleFormat::U8 => build::<u8>(device, config, deck, lost, mono),
         other => Err(anyhow!("This sound device uses a format that isn't supported ({other})")),
     };
     // Windows converts the rate itself. If a device refuses, use its own rate instead.
@@ -109,10 +162,11 @@ fn build<T: SizedSample + FromSample<f32>>(
     config: StreamConfig,
     deck: &Arc<Mutex<Deck>>,
     lost: &Arc<AtomicBool>,
+    mono: &Arc<AtomicBool>,
 ) -> Result<Stream> {
     let channels = config.channels as usize;
     let mut rate = RateChange::new(SAMPLE_RATE as f64 / config.sample_rate as f64);
-    let (deck, lost) = (deck.clone(), lost.clone());
+    let (deck, lost, mono) = (deck.clone(), lost.clone(), mono.clone());
     let mut sound: Vec<Frame> = Vec::with_capacity(16_384);
     let stream = device.build_output_stream(
         config,
@@ -125,8 +179,10 @@ fn build<T: SizedSample + FromSample<f32>>(
             };
             sound.resize(rate.needs(out.len() / channels), [0.0; 2]);
             deck.render(&mut sound);
+            let mono = mono.load(Relaxed);
             for frame in out.chunks_mut(channels) {
                 let [l, r] = rate.next(&sound);
+                let [l, r] = if mono { [(l + r) * 0.5; 2] } else { [l, r] };
                 match frame {
                     [only] => *only = T::from_sample((l + r) * 0.5),
                     [left, right, rest @ ..] => {

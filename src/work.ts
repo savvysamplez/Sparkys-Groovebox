@@ -3,10 +3,21 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Way } from "./chops";
+import { BANK, type Way } from "./chops";
 import { engine, type Edit, type Pad, type Pads, type Rhythm, type Sample, type Taken } from "./engine";
 import type { Question } from "./Popups";
 import { firstPart } from "./snippet";
+import { settingsNow } from "./using";
+
+/** What to mark in a new grab, the way they like it. */
+const picked = (seconds: number, rhythm: Rhythm | null) => {
+  const { partBars, partSnap, cutLead } = settingsNow();
+  return firstPart(seconds, rhythm, partBars, partSnap, cutLead / 1000);
+};
+const wayToCut = (): Way => {
+  const { cutWay } = settingsNow();
+  return cutWay === "hits" ? "hits" : (Number(cutWay) as Way);
+};
 
 const PLAIN: Omit<Edit, "from" | "to"> = { reverse: false, speed: 1, fade: 0 };
 
@@ -17,6 +28,11 @@ export type Work = {
   id: number;
   seconds: number;
   file: Sample | null;
+  /** The song it's a copy of. */
+  song?: string;
+  /** The song that was playing when it was grabbed, and when that was. */
+  from?: string;
+  at?: number;
   edit: Edit;
   gain: number;
   looped: boolean;
@@ -76,7 +92,7 @@ export function useWork(mine: boolean, say: (text: string) => void, onAsk: (ques
       setWork((w) => {
         if (w?.id !== id) return w;
         // What the user has marked already is left alone.
-        const better = rhythm && !w.touched && !w.file && w.cuts.length === 0 ? { edit: { ...w.edit, ...firstPart(seconds, rhythm) } } : {};
+        const better = rhythm && !w.touched && !w.file && !w.song && w.cuts.length === 0 ? { edit: { ...w.edit, ...picked(seconds, rhythm) } } : {};
         return { ...w, rhythm, ...better };
       });
     engine.sampleRhythm(id).then(found, () => found(null));
@@ -90,7 +106,9 @@ export function useWork(mine: boolean, say: (text: string) => void, onAsk: (ques
     engine
       .shelved("sampler")
       .then((last) => {
-        if (over || !last) return;
+        if (over) return;
+        // It's the first time since the Groovebox opened.
+        if (!last) return setKeys((keys.current = { bank: settingsNow().padBank, chosen: settingsNow().padBank * BANK }));
         const { work, bank, chosen } = last as Shelved;
         setKeys((keys.current = { bank, chosen }));
         // One that was opened meanwhile goes before it.
@@ -118,15 +136,22 @@ export function useWork(mine: boolean, say: (text: string) => void, onAsk: (ques
     return () => clearTimeout(timer);
   }, [work, bank, chosen, ready]);
 
-  const start = (taking: Promise<Taken>, file: Sample | null, looped: boolean, cuts: number[]) => {
+  const start = (taking: Promise<Taken>, file: Sample | null, looped: boolean, cuts: number[], { song, from }: { song?: string; from?: string } = {}) => {
+    const grabbed = !file && !song;
+    const at = grabbed ? Date.now() : undefined;
     const turn = ++asked.current;
     void taking.then(
       ({ id, seconds }) => {
         if (turn !== asked.current) return; // another was opened while this one loaded
         void engine.stopSample();
-        const edit = { ...PLAIN, ...(file ? { from: 0, to: seconds } : firstPart(seconds, null)) };
-        setWork({ id, seconds, file, edit, gain: 1, looped, rhythm: undefined, touched: false, cuts, way: cuts.length > 0 ? "mine" : "hits", undo: [], loose: false, baked: file && { edit, gain: 1 } });
-        onShow(!file);
+        const edit = { ...PLAIN, ...(file || song ? { from: 0, to: seconds } : picked(seconds, null)) };
+        const { openLoops, grabPlays } = settingsNow();
+        const round = looped || (!file && openLoops);
+        // It may be put on the shelf for another window before this one has drawn it.
+        latest.current = { id, seconds, file, song, from, at, edit, gain: 1, looped: round, rhythm: undefined, touched: false, cuts, way: cuts.length > 0 ? "mine" : wayToCut(), undo: [], loose: false, baked: file && { edit, gain: 1 } };
+        setWork(latest.current);
+        onShow(grabbed);
+        if (grabbed && grabPlays) void engine.listenToSample(id, edit, 1, round, 0).catch((e) => say(`${e}.`));
         findBeats(id, seconds);
       },
       (e) => say(`${e}.`),
@@ -154,6 +179,8 @@ export function useWork(mine: boolean, say: (text: string) => void, onAsk: (ques
     });
   return {
     work,
+    /** There are changes that opening another would lose, so it'll ask. */
+    unsaved: !!work && (work.touched || work.loose),
     /** Puts it on the shelf now, before another window takes over. */
     keep,
     saved,
@@ -168,8 +195,10 @@ export function useWork(mine: boolean, say: (text: string) => void, onAsk: (ques
     /** A file was deleted, so undoing mustn't put it back on a pad. */
     forget: (path: string) =>
       setWork((w) => w && { ...w, undo: w.undo.map((u) => (u.filled ? { ...u, filled: { ...u.filled, pads: u.filled.pads.map((p) => (p?.path === path ? null : p)) } } : u)) }),
-    grab: (seconds: number) => careful(() => start(engine.grab(seconds), null, false, [])),
+    grab: (seconds: number, from?: string) => careful(() => start(engine.grab(seconds), null, false, [], { from })),
     open: (file: Sample, looped = false, cuts: number[] = []) => careful(() => start(engine.openSample(file.path), file, looped, cuts)),
+    /** Opens a copy of a song, which is saved as a new sample. */
+    openSong: (song: number, title: string) => careful(() => start(engine.sampleSong(song), null, false, [], { song: title })),
     close: () => {
       asked.current++;
       void engine.stopSample();

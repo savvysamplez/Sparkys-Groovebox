@@ -16,6 +16,10 @@ const RATE: f64 = SAMPLE_RATE as f64;
 pub const CHUNK: usize = 128;
 /// Every jump, start and stop is faded over this many frames, about 6 ms.
 const FADE: usize = 256;
+/// A loop goes back this much before its end, so the fade is over by the time its first beat comes.
+const LEAD: f64 = (FADE + CHUNK) as f64;
+/// The shortest a loop can be, in seconds.
+const SHORTEST: f64 = 0.05;
 /// The slowest and fastest a song can go.
 pub const SPEEDS: (f64, f64) = (0.5, 2.0);
 /// Moving the record by hand can go this fast.
@@ -27,6 +31,77 @@ const LOW: f64 = 250.0;
 const HIGH: f64 = 2500.0;
 /// A steady part of the way each frame, so the faders glide over about 5 ms.
 const FOLLOW: f32 = 1.0 / (0.005 * SAMPLE_RATE as f32);
+
+/// Where a song waits when it's put on a deck.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum CueAt {
+    /// Its first bar, if that's near the first sound.
+    #[default]
+    Bar,
+    Sound,
+    Start,
+}
+
+/// How the user likes the decks to work. The same names are in settings.ts.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Rules {
+    pub cue_at: CueAt,
+    /// A song starts as soon as it's on its deck.
+    pub play_loaded: bool,
+    /// A song that ends goes back to its cue.
+    pub goes_back: bool,
+    /// The cue button plays from the cue for as long as it's held.
+    pub cue_holds: bool,
+    /// How long a song takes to slow down when it's stopped, in seconds.
+    pub brake: f64,
+    /// Every song starts at its own speed.
+    pub fresh_speed: bool,
+    /// Sync matches the tempo, and leaves the beats alone.
+    pub tempo_only: bool,
+    /// Sync lines up the bars as well as the beats.
+    pub bars: bool,
+    /// Sync can go by half or double the tempo.
+    pub half: bool,
+    /// Whether key lock is on when the decks open.
+    pub lock: bool,
+    /// A hot cue that's pressed while the song is stopped carries on after it's let go.
+    pub hot_plays: bool,
+    /// What catches on the beat.
+    pub hot_snap: bool,
+    pub loop_snap: bool,
+    pub ends_snap: bool,
+    /// Where the low, middle and high parts meet, in Hz.
+    pub low: f64,
+    pub high: f64,
+    /// The most a tone knob turns a part up, in decibels.
+    pub boost: f32,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            cue_at: CueAt::Bar,
+            play_loaded: false,
+            goes_back: false,
+            cue_holds: true,
+            brake: 0.0,
+            fresh_speed: true,
+            tempo_only: false,
+            bars: false,
+            half: true,
+            lock: true,
+            hot_plays: false,
+            hot_snap: true,
+            loop_snap: true,
+            ends_snap: true,
+            low: LOW,
+            high: HIGH,
+            boost: 6.0,
+        }
+    }
+}
 
 /// One side of the mixer. Knobs go from -1 to 1 with 0 in the middle, and the fader from 0 to 1.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -70,16 +145,22 @@ impl Mixer {
         let fader = |side: usize| self.strips[side].fader.clamp(0.0, 1.0).powi(2);
         [through(cross) * fader(0), through(1.0 - cross) * fader(1)]
     }
+
+    /// The deck that gets the song that's playing when the booth opens, which is the one that'll be heard.
+    pub fn front(&self) -> usize {
+        let [first, second] = self.levels();
+        usize::from(second > first)
+    }
 }
 
 impl Strip {
     /// How much of the low, middle and high to let through.
-    fn parts(&self) -> [f32; 3] {
+    fn parts(&self, boost: f32) -> [f32; 3] {
         std::array::from_fn(|i| {
             let knob = self.eq[i].clamp(-1.0, 1.0);
             match (self.kill[i], knob > 0.0) {
                 (true, _) => 0.0,
-                (_, true) => 10f32.powf(knob * 6.0 / 20.0),
+                (_, true) => 10f32.powf(knob * boost.clamp(0.0, 12.0) / 20.0),
                 _ => (1.0 + knob).powi(2),
             }
         })
@@ -105,6 +186,13 @@ pub enum Act {
     /// The cue button went down or came up.
     Cue { side: usize, down: bool },
     Seek { side: usize, at: f64 },
+    /// A hot cue went down, or came up. While the song is stopped it plays for as long as it's held.
+    Hot { side: usize, to: Option<f64> },
+    /// Goes round this many beats, or changes how long the loop is. With `None` the song carries on.
+    Loop { side: usize, beats: Option<f64> },
+    /// Marks where a loop starts, and where it ends. They catch on the beat if the song is playing.
+    LoopIn { side: usize },
+    LoopOut { side: usize },
     /// A hand on the record moves it here, or lets go.
     Hold { side: usize, to: Option<f64> },
     /// Goes this much faster while a nudge button is held, or 0 once it's let go.
@@ -115,6 +203,7 @@ pub enum Act {
     /// This deck keeps to the other one's beat.
     Sync(Option<usize>),
     Mix(Mixer),
+    Rules(Rules),
 }
 
 pub struct Taken {
@@ -175,13 +264,19 @@ struct Split {
 
 impl Default for Split {
     fn default() -> Self {
+        Self::at(LOW, HIGH)
+    }
+}
+
+impl Split {
+    fn at(low: f64, high: f64) -> Self {
         let two = |kind: fn() -> Kind, hz| [Filter::new(kind(), hz), Filter::new(kind(), hz)];
         Self {
-            low: two(|| Kind::Under, LOW),
-            rest: two(|| Kind::Over, LOW),
-            middle: two(|| Kind::Under, HIGH),
-            high: two(|| Kind::Over, HIGH),
-            level: Filter::new(Kind::All, HIGH),
+            low: two(|| Kind::Under, low),
+            rest: two(|| Kind::Over, low),
+            middle: two(|| Kind::Under, high),
+            high: two(|| Kind::Over, high),
+            level: Filter::new(Kind::All, high),
         }
     }
 }
@@ -223,8 +318,13 @@ struct Live {
     at: f64,
     cue: f64,
     playing: bool,
-    /// It only plays for as long as the cue button is held.
+    /// It only plays for as long as the cue button, or a hot cue, is held. Then it goes back here.
     trying: bool,
+    back: f64,
+    /// Where a loop starts, until it has an end.
+    mark: Option<f64>,
+    /// The loop it's going round.
+    round: Option<(f64, f64)>,
     /// What the tempo slider says.
     speed: f64,
     nudge: f64,
@@ -233,6 +333,8 @@ struct Live {
     /// The speed it's really going, on its way to what it should be.
     rate: f64,
     lock: bool,
+    /// How much speed it loses each frame on its way to a stop, or 0.
+    brake: f64,
     /// Where a hand is moving the record to, and how fast it's going.
     hold: Option<f64>,
     slide: f64,
@@ -260,11 +362,15 @@ impl Default for Live {
             cue: 0.0,
             playing: false,
             trying: false,
+            back: 0.0,
+            mark: None,
+            round: None,
             speed: 1.0,
             nudge: 0.0,
             bend: 1.0,
             rate: 1.0,
             lock: true,
+            brake: 0.0,
             hold: None,
             slide: 0.0,
             stretch: Stretch::preset_default(2, SAMPLE_RATE),
@@ -321,6 +427,40 @@ impl Live {
         self.song.as_ref()?.beats.as_ref()
     }
 
+    /// This place, or the beat nearest to it if the song is playing.
+    fn on_beat(&self, snap: bool) -> f64 {
+        match self.beats().filter(|_| snap && self.playing && self.hold.is_none()) {
+            Some(b) => b.at(b.position(self.at / RATE).round()) * RATE,
+            None => self.at,
+        }
+    }
+
+    /// Goes round between two places from now on. If it's past the end it goes back in, keeping time.
+    fn circle(&mut self, start: f64, end: f64) {
+        let start = self.within(start);
+        if end > self.end() || end - start < SHORTEST * RATE {
+            return;
+        }
+        (self.mark, self.round) = (None, Some((start, end)));
+        if self.at >= end {
+            self.change(|live| live.at = start + (live.at - start) % (end - start));
+        }
+    }
+
+    /// A jump to somewhere outside the loop leaves it.
+    fn jumped(&mut self) {
+        if self.round.is_some_and(|(start, end)| !(start - LEAD * SPEEDS.1..end).contains(&self.at)) {
+            self.round = None;
+        }
+    }
+
+    /// Going round doesn't move it off the beat.
+    fn keeps_time(&self) -> bool {
+        let (Some((start, end)), Some(b)) = (self.round, self.beats()) else { return true };
+        let count = b.position(end / RATE) - b.position(start / RATE);
+        count > 0.5 && (count - count.round()).abs() < 0.03
+    }
+
     /// Makes a change that would click, fading from what would have been heard to what is now.
     fn change(&mut self, change: impl FnOnce(&mut Self)) {
         let at = self.at;
@@ -340,7 +480,7 @@ impl Live {
     /// Keeping the notes the same needs the stretcher, but only if they'd change, and it answers
     /// too late to follow a hand.
     fn should_stretch(&self) -> bool {
-        self.lock && self.playing && self.hold.is_none() && self.rate != 1.0
+        self.lock && self.brake == 0.0 && self.playing && self.hold.is_none() && self.rate != 1.0
     }
 
     /// Fills the stretcher, so that the next thing out of it is what belongs at `at`.
@@ -411,23 +551,37 @@ impl Live {
     }
 
     /// The next of the song, through its side of the mixer.
-    fn through(&mut self, strip: &Strip, level: f32, out: &mut [Frame]) {
+    fn through(&mut self, strip: &Strip, level: f32, rules: &Rules, out: &mut [Frame]) {
         if self.sounding() {
             self.quiet_for = 0;
         } else {
             self.quiet_for = self.quiet_for.saturating_add(out.len());
         }
-        let (parts, loud) = (strip.parts(), strip.loudness() * level);
+        let (parts, loud) = (strip.parts(rules.boost), strip.loudness() * level);
         if self.quiet_for > SAMPLE_RATE as usize {
             // Nothing is left ringing.
             if self.quiet_for < usize::MAX {
-                (self.split, self.parts, self.loud, self.quiet_for) = (Split::default(), parts, loud, usize::MAX);
+                (self.split, self.parts, self.loud, self.quiet_for) = (Split::at(rules.low, rules.high), parts, loud, usize::MAX);
             }
             return out.fill([0.0; 2]);
         }
         let want = self.wanted();
-        self.rate = if (want - self.rate).abs() < 2e-5 { want } else { self.rate + (want - self.rate) * 0.3 };
+        self.rate = if self.brake > 0.0 { (self.rate - self.brake * out.len() as f64).max(0.0) } else if (want - self.rate).abs() < 2e-5 { want } else { self.rate + (want - self.rate) * 0.3 };
+        if let Some((start, end)) = self.round.filter(|_| self.playing && self.hold.is_none()) {
+            let past = self.at - (end - LEAD * self.rate);
+            if past >= 0.0 {
+                let long = end - start;
+                self.change(|live| live.at -= ((past / long).floor() + 1.0) * long);
+            }
+        }
         if self.playing && self.at >= self.end() && self.hold.is_none() {
+            self.change(|live| {
+                live.stop();
+                if rules.goes_back {
+                    live.at = live.cue;
+                }
+            });
+        } else if self.brake > 0.0 && self.rate < 0.02 && self.hold.is_none() {
             self.change(|live| live.stop());
         } else if self.should_stretch() != self.stretching {
             self.change(|_| {});
@@ -447,21 +601,34 @@ impl Live {
     }
 
     fn stop(&mut self) {
-        (self.playing, self.trying) = (false, false);
+        (self.playing, self.trying, self.brake) = (false, false, 0.0);
     }
 
-    fn load(&mut self, number: u32, song: Arc<Song>) {
+    fn load(&mut self, number: u32, song: Arc<Song>, cue_at: CueAt) {
         self.stop();
         (self.number, self.hold, self.nudge) = (number, None, 0.0);
+        (self.mark, self.round) = (None, None);
         let bar = song.beats.as_ref().and_then(|b| {
             let bars = b.times.iter().zip(&b.is_bar).filter(|(_, bar)| **bar).map(|(t, _)| *t);
             bars.into_iter().find(|t| *t >= song.starts - 0.1)
         });
-        let first = bar.filter(|t| *t < song.starts + 8.0).unwrap_or(song.starts);
+        let first = match cue_at {
+            CueAt::Bar => bar.filter(|t| *t < song.starts + 8.0).unwrap_or(song.starts),
+            CueAt::Sound => song.starts,
+            CueAt::Start => 0.0,
+        };
         self.song = Some(song);
         self.cue = first * RATE;
         self.at = self.cue;
     }
+}
+
+/// How many beats into a bar this is, if the bar has four.
+fn in_four(beats: &Beats, at: f64) -> Option<f64> {
+    let beat = usize::try_from(at.floor() as i64).ok()?;
+    let first = (0..=beat).rev().take(8).find(|i| beats.is_bar.get(*i) == Some(&true))?;
+    let next = (beat + 1..).take(8).find(|i| beats.is_bar.get(*i) == Some(&true))?;
+    (next - first == 4).then(|| at - first as f64)
 }
 
 /// Copies part of a song, which may be past either end of it.
@@ -485,6 +652,9 @@ pub struct Shown {
     pub synced: bool,
     /// Its notes stay the same whatever its speed.
     pub locked: bool,
+    /// The ends of its loop. With only the first, it isn't going round yet.
+    pub from: Option<f64>,
+    pub to: Option<f64>,
 }
 
 #[derive(Default)]
@@ -492,6 +662,7 @@ pub struct Booth {
     pub open: bool,
     sides: [Live; 2],
     mixer: Mixer,
+    rules: Rules,
     /// The deck that keeps to the other one's beat, and how far off it the user has nudged it.
     sync: Option<usize>,
     offset: f64,
@@ -510,7 +681,7 @@ impl Booth {
     pub fn show(&self, side: usize) -> Shown {
         let s = &self.sides[side];
         let still = s.hold.is_some() || !s.playing;
-        Shown { number: s.number, at: s.at, cue: s.cue, rate: if still { 0.0 } else { s.rate }, speed: s.speed, playing: s.playing && !s.trying, synced: self.sync == Some(side), locked: s.lock }
+        Shown { number: s.number, at: s.at, cue: s.cue, rate: if still { 0.0 } else { s.rate }, speed: s.speed, playing: s.playing && !s.trying && s.brake == 0.0, synced: self.sync == Some(side), locked: s.lock, from: s.round.map(|r| r.0).or(s.mark), to: s.round.map(|r| r.1) }
     }
 
     /// The loudest each deck has been since this was last asked.
@@ -531,35 +702,37 @@ impl Booth {
     pub fn take(&mut self, taken: Option<(u32, Arc<Song>, f64)>, playing: bool) {
         self.open = true;
         if let Some((number, song, at)) = taken {
-            let side = &mut self.sides[0];
-            side.load(number, song);
+            let on = self.mixer.front();
+            let side = &mut self.sides[on];
+            side.load(number, song, self.rules.cue_at);
             (side.speed, side.rate, side.at) = (1.0, 1.0, side.within(at));
             // It has to be heard straight away, so it doesn't glide from where its fader was.
-            (side.parts, side.loud, side.quiet_for) = (self.mixer.strips[0].parts(), self.mixer.levels()[0] * self.mixer.strips[0].loudness(), 0);
+            (side.parts, side.loud, side.quiet_for) = (self.mixer.strips[on].parts(self.rules.boost), self.mixer.levels()[on] * self.mixer.strips[on].loudness(), 0);
             side.change(|live| live.playing = playing);
         }
     }
 
     /// Hands over to the timeline, and says where a deck had got to and whether it was playing.
     pub fn leave(&mut self, side: usize) -> (f64, bool) {
-        let was = (self.sides[side].at, self.sides[side].playing);
+        let was = (self.sides[side].at, self.sides[side].playing && self.sides[side].brake == 0.0);
         self.hush();
         self.open = false;
         self.sync = None;
         for side in &mut self.sides {
-            (side.song, side.number) = (None, 0);
+            (side.song, side.number, side.mark, side.round) = (None, 0, None, None);
         }
         was
     }
 
     pub fn obey(&mut self, act: Act) {
+        let rules = self.rules;
         match act {
             Act::Open(_) | Act::Close(_) => {} // the deck sees to these
             Act::Load { side, number, song } => {
                 let synced = self.sync == Some(side);
                 self.sides[side].change(|live| {
-                    live.load(number, song);
-                    if !synced {
+                    live.load(number, song, rules.cue_at);
+                    if !synced && rules.fresh_speed {
                         (live.speed, live.rate) = (1.0, 1.0);
                     }
                 });
@@ -571,7 +744,11 @@ impl Booth {
                 if live.song.is_none() || live.at >= live.end() {
                     return;
                 }
-                if on && live.trying {
+                if on && live.brake > 0.0 {
+                    live.brake = 0.0; // it picks up speed again
+                } else if !on && live.playing && !live.trying && live.brake == 0.0 && live.hold.is_none() && rules.brake > 0.0 {
+                    live.brake = live.rate / (rules.brake * RATE);
+                } else if on && live.trying {
                     live.trying = false; // it carries on after the cue button is let go
                 } else if on != live.playing {
                     live.change(|live| {
@@ -588,13 +765,55 @@ impl Booth {
                 let there = (live.at - live.cue).abs() < 0.005 * RATE;
                 match (down, live.playing) {
                     (true, true) if !live.trying => live.change(|live| (live.stop(), live.at = live.cue).1),
-                    (true, false) if there => live.change(|live| (live.at, live.rate, live.playing, live.trying) = (live.cue, live.wanted(), true, true)),
+                    (true, false) if there && !rules.cue_holds => {}
+                    (true, false) if there => live.change(|live| (live.at, live.back, live.rate, live.playing, live.trying) = (live.cue, live.cue, live.wanted(), true, true)),
                     (true, false) => live.cue = live.at,
-                    (false, _) if live.trying => live.change(|live| (live.stop(), live.at = live.cue).1),
+                    (false, _) if live.trying => live.change(|live| (live.stop(), live.at = live.back).1),
                     _ => {}
                 }
+                live.jumped();
             }
-            Act::Seek { side, at } => self.sides[side].change(|live| live.at = at * RATE),
+            Act::Hot { side, to } => {
+                let live = &mut self.sides[side];
+                if live.song.is_none() {
+                    return;
+                }
+                match to.map(|to| live.within(to * RATE)) {
+                    Some(to) if live.playing && !live.trying => live.change(|live| live.at = to),
+                    Some(to) => live.change(|live| (live.at, live.back, live.rate, live.playing, live.trying) = (to, to, live.wanted(), true, !rules.hot_plays)),
+                    None if live.trying => live.change(|live| (live.stop(), live.at = live.back).1),
+                    None => {}
+                }
+                live.jumped();
+            }
+            Act::Loop { side, beats: None } => (self.sides[side].mark, self.sides[side].round) = (None, None),
+            Act::Loop { side, beats: Some(count) } => {
+                let live = &mut self.sides[side];
+                let Some(b) = live.beats() else { return };
+                // Short ones can start between beats.
+                let step = count.min(1.0);
+                let here = b.position(live.at / RATE);
+                let start = live.round.map_or_else(|| if rules.loop_snap { (here / step).round() * step } else { here }, |(start, _)| b.position(start / RATE));
+                let (start, end) = (b.at(start) * RATE, b.at(start + count) * RATE);
+                live.circle(start, end);
+            }
+            Act::LoopIn { side } => {
+                let live = &mut self.sides[side];
+                (live.mark, live.round) = (live.song.is_some().then(|| live.on_beat(rules.ends_snap)), None);
+            }
+            Act::LoopOut { side } => {
+                let live = &mut self.sides[side];
+                let Some(start) = live.round.map(|r| r.0).or(live.mark).filter(|start| live.at > start - 0.5 * RATE) else { return };
+                let mut end = live.on_beat(rules.ends_snap);
+                if let Some(b) = live.beats().filter(|_| rules.ends_snap && live.playing && end - start < SHORTEST * RATE) {
+                    end = b.at(b.position(start / RATE) + 1.0) * RATE; // both went to the same beat
+                }
+                live.circle(start, end);
+            }
+            Act::Seek { side, at } => {
+                self.sides[side].change(|live| live.at = at * RATE);
+                self.sides[side].jumped();
+            }
             Act::Hold { side, to } => {
                 let live = &mut self.sides[side];
                 let to = to.map(|to| live.within(to * RATE));
@@ -608,6 +827,9 @@ impl Booth {
                             live.at = there;
                         }
                     });
+                    if to.is_none() {
+                        live.jumped();
+                    }
                 }
             }
             Act::Nudge { side, by } => {
@@ -631,6 +853,17 @@ impl Booth {
                 self.offset = 0.0;
             }
             Act::Mix(mixer) => self.mixer = mixer,
+            Act::Rules(new) => {
+                for live in &mut self.sides {
+                    if new.lock != rules.lock {
+                        live.lock = new.lock;
+                    }
+                    if (new.low, new.high) != (rules.low, rules.high) {
+                        live.split = Split::at(new.low, new.high);
+                    }
+                }
+                self.rules = new;
+            }
         }
     }
 
@@ -641,11 +874,14 @@ impl Booth {
         let (a, b) = (other.beats()?, mine.beats()?);
         // Half or double time, if that's nearer.
         let near = |k: &f64| (k * other.speed * a.bpm / b.bpm).log2().abs();
-        let k = [1.0, 0.5, 2.0].into_iter().min_by(|x, y| near(x).total_cmp(&near(y)))?;
+        let k = [1.0, 0.5, 2.0].into_iter().take(if self.rules.half { 3 } else { 1 }).min_by(|x, y| near(x).total_cmp(&near(y)))?;
         let there = a.position(other.at / RATE) * k;
         let here = b.position(mine.at / RATE);
         let unit = k.min(1.0);
-        let away = here - there - self.offset;
+        let (mut away, mut unit) = (here - there - self.offset, unit);
+        if let Some((first, other)) = in_four(b, here).zip(in_four(a, a.position(other.at / RATE))).filter(|_| self.rules.bars && k == 1.0) {
+            (away, unit) = (first - other - self.offset, 4.0);
+        }
         Some((k, away - (away / unit).round() * unit, b.gap(here) * RATE))
     }
 
@@ -663,8 +899,9 @@ impl Booth {
             return;
         }
         let steady = (k * other.speed * a.bpm / b.bpm).clamp(SPEEDS.0, SPEEDS.1);
-        let free = |s: &Live| s.playing && s.hold.is_none() && s.nudge == 0.0;
-        if !(free(other) && free(mine)) {
+        let free = |s: &Live| s.playing && s.brake == 0.0 && s.hold.is_none() && s.nudge == 0.0;
+        // A loop of part of a beat can't stay in step, so it's put back once it's over.
+        if self.rules.tempo_only || !(free(other) && free(mine) && other.keeps_time() && mine.keeps_time()) {
             self.sides[side].speed = steady;
             return;
         }
@@ -675,7 +912,10 @@ impl Booth {
         let drift = Some(local / steady).filter(|d| (d - 1.0).abs() < 0.1).unwrap_or(1.0);
         let live = &mut self.sides[side];
         (live.speed, live.bend) = (steady, drift * (1.0 + lean));
-        let to = live.at - away * beat;
+        let to = match (live.at - away * beat, live.round) {
+            (to, Some((start, end))) if !(start - beat..end).contains(&to) => start + (to - start).rem_euclid(end - start),
+            (to, _) => to,
+        };
         if away.abs() > 0.06 && to == live.within(to) {
             live.rate = live.wanted();
             live.change(|live| live.at = to);
@@ -690,7 +930,7 @@ impl Booth {
         for (side, live) in self.sides.iter_mut().enumerate() {
             let mut part = [[0.0; 2]; CHUNK];
             let part = &mut part[..out.len()];
-            live.through(&self.mixer.strips[side], levels[side], part);
+            live.through(&self.mixer.strips[side], levels[side], &self.rules, part);
             for (sum, frame) in out.iter_mut().zip(part) {
                 *sum = [sum[0] + frame[0], sum[1] + frame[1]];
             }

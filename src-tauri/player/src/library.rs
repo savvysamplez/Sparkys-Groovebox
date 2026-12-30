@@ -26,6 +26,13 @@ pub fn is_playable(path: &Path) -> bool {
     path.extension().is_some_and(|e| PLAYABLE.iter().any(|p| e.eq_ignore_ascii_case(p)))
 }
 
+/// How many hot cues each song has.
+pub const CUES: usize = 8;
+
+/// Files shorter than this many seconds are left out when a folder is added, unless the user
+/// chooses another length. Nothing shorter than this can be mixed.
+const SHORT: f64 = 10.0;
+
 /// Give up on a song that has crashed the beat finder this many times.
 const TRIES: i64 = 4;
 
@@ -48,6 +55,15 @@ pub struct SongRow {
     /// The user's corrections to the beat.
     pub nudge: f64,
     pub bar_shift: usize,
+    /// Where the user has marked it to come in and go out when it's mixed.
+    pub mix_in: Option<f64>,
+    pub mix_out: Option<f64>,
+    /// Its key, as `ears` counts them, once that has been looked for and found.
+    pub key: Option<u8>,
+    /// Where its file is.
+    pub path: String,
+    /// When it was added, in milliseconds since 1970. Songs from before that was kept have none.
+    pub added: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -62,6 +78,8 @@ pub struct Added {
     pub new: usize,
     pub already: usize,
     pub unsupported: usize,
+    /// Known to be too short, so they stayed out.
+    pub short: usize,
     /// Every song that was found there, new or not.
     pub songs: Vec<i64>,
 }
@@ -70,6 +88,13 @@ pub struct Added {
 pub struct Progress {
     pub done: i64,
     pub total: i64,
+}
+
+/// What can be listened for in a song besides its beats, when it's wanted.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wanted {
+    pub key: bool,
+    pub voices: bool,
 }
 
 /// A song to keep, and copies of it to take out.
@@ -125,11 +150,33 @@ const TABLES: &str = "
         song INTEGER NOT NULL REFERENCES songs (id) ON DELETE CASCADE,
         UNIQUE (list, song)
     );
+    CREATE TABLE IF NOT EXISTS cues (
+        song INTEGER NOT NULL REFERENCES songs (id) ON DELETE CASCADE,
+        slot INTEGER NOT NULL,
+        at REAL NOT NULL,
+        PRIMARY KEY (song, slot)
+    );
+    CREATE TABLE IF NOT EXISTS mix_points (
+        song INTEGER PRIMARY KEY REFERENCES songs (id) ON DELETE CASCADE,
+        comes_in REAL,
+        goes_out REAL
+    );
+    CREATE TABLE IF NOT EXISTS heard (
+        song INTEGER PRIMARY KEY REFERENCES songs (id) ON DELETE CASCADE,
+        music_key INTEGER,
+        voices BLOB
+    );
+    CREATE TABLE IF NOT EXISTS newcomers (song INTEGER PRIMARY KEY REFERENCES songs (id) ON DELETE CASCADE);
+    CREATE TABLE IF NOT EXISTS arrived (song INTEGER PRIMARY KEY REFERENCES songs (id) ON DELETE CASCADE, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 ";
 
-const ROW: &str = "SELECT id, title, artist, seconds, bpm, checked, missing, problem, nudge, bar_shift
-    FROM songs WHERE removed = 0";
+/// In `heard`, a song whose key has been looked for, but it doesn't have one.
+const NO_KEY: i64 = -1;
+
+const ROW: &str = "SELECT id, title, artist, seconds, bpm, checked, missing, problem, nudge, bar_shift, comes_in, goes_out, music_key, path, arrived.at
+    FROM songs LEFT JOIN mix_points ON mix_points.song = songs.id LEFT JOIN heard ON heard.song = songs.id
+    LEFT JOIN arrived ON arrived.song = songs.id WHERE removed = 0";
 
 fn row(r: &Row) -> rusqlite::Result<SongRow> {
     Ok(SongRow {
@@ -143,6 +190,11 @@ fn row(r: &Row) -> rusqlite::Result<SongRow> {
         problem: r.get(7)?,
         nudge: r.get(8)?,
         bar_shift: r.get::<_, i64>(9)? as usize,
+        mix_in: r.get(10)?,
+        mix_out: r.get(11)?,
+        key: r.get::<_, Option<i64>>(12)?.and_then(|key| u8::try_from(key).ok()),
+        path: r.get(13)?,
+        added: r.get(14)?,
     })
 }
 
@@ -150,6 +202,8 @@ struct Found {
     path: String,
     size: i64,
     modified: i64,
+    /// It came with a folder, and wasn't picked out by itself.
+    in_folder: bool,
 }
 
 impl Library {
@@ -194,9 +248,14 @@ impl Library {
     pub fn add(&self, paths: &[PathBuf]) -> Result<Added> {
         let mut added = Added::default();
         let mut found = Vec::new();
+        let deep = self.choice("deep", true);
         for path in paths {
-            look_in(path, &mut found, &mut added.unsupported);
+            let before = found.len();
+            look_in(path, deep, &mut found, &mut added.unsupported);
+            let folder = path.is_dir();
+            found[before..].iter_mut().for_each(|file| file.in_folder = folder);
         }
+        let shortest = self.shortest();
         let mut db = self.db();
         let work = db.transaction()?;
         for folder in paths.iter().filter(|p| p.is_dir()) {
@@ -205,16 +264,69 @@ impl Library {
         for file in &found {
             if store(&work, file)? {
                 added.new += 1;
+            } else if file.in_folder && is_out_and_short(&work, &file.path, shortest)? {
+                added.short += 1;
+                continue;
             } else {
                 // Adding a song again brings it back if it was taken out before.
                 let back = work.execute("UPDATE songs SET removed = 0 WHERE path = ?1 AND removed = 1", [&file.path])?;
                 added.new += back;
                 added.already += 1 - back;
+                if back > 0 {
+                    arrives(&work, &file.path)?;
+                }
+                if back > 0 && file.in_folder {
+                    newcomer(&work, &file.path)?;
+                }
+            }
+            if !file.in_folder {
+                // It was picked out by itself, so it's wanted however short it is.
+                work.prepare_cached("DELETE FROM newcomers WHERE song = (SELECT id FROM songs WHERE path = ?1)")?.execute([&file.path])?;
             }
             added.songs.push(work.prepare_cached("SELECT id FROM songs WHERE path = ?1")?.query_row([&file.path], |r| r.get(0))?);
         }
         work.commit()?;
         Ok(added)
+    }
+
+    /// How many seconds long a file in a folder has to be, or 0 to keep them all.
+    pub fn shortest(&self) -> f64 {
+        self.setting::<serde_json::Value>("view").get("shortest").and_then(|s| s.as_f64()).unwrap_or(SHORT)
+    }
+
+    /// What the user has chosen for one of the settings in settings.ts, or what it is until then.
+    pub fn choice<T: DeserializeOwned>(&self, name: &str, plain: T) -> T {
+        let mut view: serde_json::Value = self.setting("view");
+        let chosen = view.get_mut("set").and_then(|set| set.get_mut(name)).map(serde_json::Value::take);
+        chosen.and_then(|value| serde_json::from_value(value).ok()).unwrap_or(plain)
+    }
+
+    /// Whether songs are called what their files are, and not what's written in them.
+    fn named_by_file(&self) -> bool {
+        self.choice("namesFrom", String::new()) == "file"
+    }
+
+    /// Names every song again, after the user has changed where names come from. Those that are written
+    /// in the files are read again in the background, a few at a time.
+    pub fn name_again(&self) -> Result<()> {
+        let by_file = self.named_by_file();
+        let mut db = self.db();
+        let work = db.transaction()?;
+        if by_file {
+            let all: Vec<(i64, String)> = {
+                let mut query = work.prepare("SELECT id, path FROM songs")?;
+                let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+                rows
+            };
+            let mut name = work.prepare("UPDATE songs SET title = ?2, artist = ?3 WHERE id = ?1")?;
+            for (id, path) in all {
+                let (title, artist) = names_from(Path::new(&path));
+                name.execute(params![id, title, artist])?;
+            }
+        } else {
+            work.execute("UPDATE songs SET tagged = 0 WHERE missing = 0", [])?;
+        }
+        Ok(work.commit()?)
     }
 
     /// Looks for songs that were added, changed or deleted while the app was closed.
@@ -227,8 +339,9 @@ impl Library {
             rows
         };
         let mut found = Vec::new();
+        let deep = self.choice("deep", true);
         for folder in &folders {
-            look_in(Path::new(folder), &mut found, &mut 0);
+            look_in(Path::new(folder), deep, &mut found, &mut 0);
         }
         let here: HashSet<String> = found.iter().map(|f| f.path.to_lowercase()).collect();
         let known: Vec<(i64, String, bool)> = {
@@ -326,6 +439,9 @@ impl Library {
                 // It's ignored where the kept one is already in the list.
                 work.execute("UPDATE OR IGNORE list_songs SET song = ?1 WHERE song = ?2", [keep, id])?;
                 work.execute("DELETE FROM list_songs WHERE song = ?1", [id])?;
+                // Its hot cues too, unless the kept one has its own.
+                work.execute("UPDATE cues SET song = ?1 WHERE song = ?2 AND NOT EXISTS (SELECT 1 FROM cues WHERE song = ?1)", [keep, id])?;
+                work.execute("UPDATE OR IGNORE mix_points SET song = ?1 WHERE song = ?2", [keep, id])?;
                 work.execute("UPDATE songs SET removed = 1 WHERE id = ?1", [id])?;
                 gone.push(*id);
             }
@@ -347,17 +463,28 @@ impl Library {
         Ok(rows)
     }
 
-    pub fn save_tags(&self, read: &[(i64, decode::About)]) -> Result<()> {
+    /// Files that came with a folder and turn out to be too short are left out, and given back.
+    pub fn save_tags(&self, read: &[(i64, decode::About)]) -> Result<Vec<i64>> {
+        let (shortest, by_file) = (self.shortest(), self.named_by_file());
+        let mut short = Vec::new();
         let mut db = self.db();
         let work = db.transaction()?;
         for (id, about) in read {
+            let (title, artist) = if by_file { (None, None) } else { (about.title.as_ref(), about.artist.as_ref()) };
             work.execute(
                 "UPDATE songs SET tagged = 1, title = COALESCE(?2, title), artist = COALESCE(?3, artist),
                  seconds = CASE WHEN checked THEN seconds ELSE COALESCE(?4, seconds) END WHERE id = ?1",
-                params![id, about.title, about.artist, about.seconds],
+                params![id, title, artist, about.seconds],
             )?;
+            let new = work.execute("DELETE FROM newcomers WHERE song = ?1", [id])? > 0;
+            if new && about.seconds.is_some_and(|s| s < shortest) {
+                work.execute("UPDATE songs SET removed = 1 WHERE id = ?1", [id])?;
+                work.execute("DELETE FROM list_songs WHERE song = ?1", [id])?;
+                short.push(*id);
+            }
         }
-        Ok(work.commit()?)
+        work.commit()?;
+        Ok(short)
     }
 
     // ---- Beats ----
@@ -481,6 +608,84 @@ impl Library {
         Ok(())
     }
 
+    /// Marks where the song comes in and goes out when it's mixed, in seconds.
+    pub fn set_mix_points(&self, id: i64, comes_in: Option<f64>, goes_out: Option<f64>) -> Result<()> {
+        if comes_in.is_none() && goes_out.is_none() {
+            self.db().execute("DELETE FROM mix_points WHERE song = ?1", [id])?;
+        } else {
+            self.db().execute("INSERT OR REPLACE INTO mix_points (song, comes_in, goes_out) VALUES (?1, ?2, ?3)", params![id, comes_in, goes_out])?;
+        }
+        Ok(())
+    }
+
+    // ---- Keys and singing ----
+
+    /// Where someone is singing in the song, if that has been looked for.
+    pub fn voices(&self, id: i64) -> Result<Option<Vec<u8>>> {
+        let db = self.db();
+        let mut query = db.prepare_cached("SELECT voices FROM heard WHERE song = ?1")?;
+        Ok(query.query_row([id], |r| r.get(0)).optional()?.flatten())
+    }
+
+    /// The first of these songs that hasn't been listened to for what's wanted, and what's missing. Only
+    /// songs that can play are.
+    pub fn next_unheard(&self, songs: &[i64], wanted: Wanted) -> Result<Option<(i64, PathBuf, Wanted)>> {
+        let db = self.db();
+        let mut query = db.prepare_cached(
+            "SELECT path, music_key IS NULL, voices IS NULL FROM songs LEFT JOIN heard ON heard.song = songs.id
+             WHERE id = ?1 AND problem IS NULL AND removed = 0 AND missing = 0",
+        )?;
+        for id in songs {
+            let found = query.query_row([id], |r| Ok((r.get::<_, String>(0)?, Wanted { key: wanted.key && r.get(1)?, voices: wanted.voices && r.get(2)? }))).optional()?;
+            if let Some((path, missing)) = found.filter(|(_, missing)| *missing != Wanted::default()) {
+                return Ok(Some((*id, PathBuf::from(path), missing)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Keeps what was heard in a song. `Some(None)` is a song that has no clear key.
+    pub fn save_heard(&self, id: i64, key: Option<Option<u8>>, voices: Option<&[u8]>) -> Result<()> {
+        self.db().execute(
+            "INSERT INTO heard (song, music_key, voices) VALUES (?1, ?2, ?3) ON CONFLICT (song)
+             DO UPDATE SET music_key = COALESCE(?2, music_key), voices = COALESCE(?3, voices)",
+            params![id, key.map(|key| key.map_or(NO_KEY, i64::from)), voices],
+        )?;
+        Ok(())
+    }
+
+    /// How many songs' keys have been looked for. One that can't play doesn't need to be.
+    pub fn keys_done(&self) -> Result<i64> {
+        Ok(self.db().query_row(
+            "SELECT COUNT(*) FROM songs LEFT JOIN heard ON heard.song = songs.id WHERE (music_key IS NOT NULL OR problem IS NOT NULL) AND removed = 0 AND missing = 0",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// The song's hot cues, in seconds.
+    pub fn cues(&self, id: i64) -> Result<[Option<f64>; CUES]> {
+        let db = self.db();
+        let mut query = db.prepare_cached("SELECT slot, at FROM cues WHERE song = ?1")?;
+        let mut cues = [None; CUES];
+        for cue in query.query_map([id], |r| Ok((r.get::<_, usize>(0)?, r.get(1)?)))? {
+            let (slot, at) = cue?;
+            if let Some(cue) = cues.get_mut(slot) {
+                *cue = Some(at);
+            }
+        }
+        Ok(cues)
+    }
+
+    /// Sets one of them, or clears it.
+    pub fn set_cue(&self, id: i64, slot: usize, at: Option<f64>) -> Result<()> {
+        match at {
+            Some(at) => self.db().execute("INSERT OR REPLACE INTO cues (song, slot, at) VALUES (?1, ?2, ?3)", params![id, slot, at])?,
+            None => self.db().execute("DELETE FROM cues WHERE song = ?1 AND slot = ?2", params![id, slot])?,
+        };
+        Ok(())
+    }
+
     // ---- Lists ----
 
     pub fn lists(&self) -> Result<Vec<List>> {
@@ -562,32 +767,54 @@ fn store(db: &Connection, file: &Found) -> Result<bool> {
                  bpm = NULL, beats = NULL WHERE id = ?1",
                 params![id, file.size, file.modified],
             )?;
+            db.execute("DELETE FROM heard WHERE song = ?1", [id])?;
         }
         None => {
             let (title, artist) = names_from(Path::new(&file.path));
             db.prepare_cached("INSERT INTO songs (path, title, artist, size, modified) VALUES (?1, ?2, ?3, ?4, ?5)")?
                 .execute(params![file.path, title, artist, file.size, file.modified])?;
+            arrives(db, &file.path)?;
+            newcomer(db, &file.path)?;
             return Ok(true);
         }
     }
     Ok(false)
 }
 
+/// Remembers when a song was added.
+fn arrives(db: &Connection, path: &str) -> Result<()> {
+    let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_millis() as i64);
+    db.prepare_cached("INSERT OR REPLACE INTO arrived SELECT id, ?2 FROM songs WHERE path = ?1")?.execute(params![path, now])?;
+    Ok(())
+}
+
+/// It came with a folder, so it only stays if it's long enough, once its length has been read.
+fn newcomer(db: &Connection, path: &str) -> Result<()> {
+    db.prepare_cached("INSERT OR IGNORE INTO newcomers SELECT id FROM songs WHERE path = ?1 AND tagged = 0")?.execute([path])?;
+    Ok(())
+}
+
+/// Whether a song was taken out before, and is known to be shorter than this.
+fn is_out_and_short(db: &Connection, path: &str, shortest: f64) -> Result<bool> {
+    let mut query = db.prepare_cached("SELECT removed = 1 AND tagged = 1 AND seconds < ?2 FROM songs WHERE path = ?1")?;
+    Ok(query.query_row(params![path, shortest], |r| r.get::<_, Option<bool>>(0))?.unwrap_or(false))
+}
+
 fn at(path: &Path) -> Option<Found> {
     let data = fs::metadata(path).ok().filter(|d| d.is_file())?;
     let modified = data.modified().ok()?.duration_since(UNIX_EPOCH).map_or(0, |t| t.as_millis() as i64);
-    Some(Found { path: path.to_string_lossy().into_owned(), size: data.len() as i64, modified })
+    Some(Found { path: path.to_string_lossy().into_owned(), size: data.len() as i64, modified, in_folder: false })
 }
 
-/// Collects the songs in a folder and every folder inside it, in name order.
-fn look_in(path: &Path, found: &mut Vec<Found>, unsupported: &mut usize) {
+/// Collects the songs in a folder, in name order. If it's `deep`, every folder inside it is looked in too.
+fn look_in(path: &Path, deep: bool, found: &mut Vec<Found>, unsupported: &mut usize) {
     if path.is_dir() {
         let mut inside: Vec<_> = fs::read_dir(path).into_iter().flatten().flatten().collect();
         inside.sort_by_key(|e| e.file_name().to_string_lossy().to_lowercase());
         for entry in inside {
             // A shortcut to another folder could lead round in circles.
-            if !entry.file_type().is_ok_and(|t| t.is_symlink()) {
-                look_in(&entry.path(), found, unsupported);
+            if entry.file_type().is_ok_and(|t| !t.is_symlink() && (deep || !t.is_dir())) {
+                look_in(&entry.path(), deep, found, unsupported);
             }
         }
         return;

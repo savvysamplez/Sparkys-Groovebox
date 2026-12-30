@@ -6,7 +6,8 @@ use std::{path::Path, sync::Arc};
 
 use groovebox_engine::{
     analyse::Analyser,
-    mix::{mix, BigGap, Kind, Options, Timeline},
+    ears::{sings, VOICE_STEP},
+    mix::{mix, BigGap, Kind, Options, Style, Timeline},
     song::Song,
     Frame, SAMPLE_RATE,
 };
@@ -263,4 +264,163 @@ fn fades_go_where_the_user_says() {
     assert_eq!(s.kind, Kind::ShortFade);
     near(s.mix_start, 33.3, 0.01);
     near(s.mix_end, 54.3, 0.01);
+}
+
+#[test]
+fn each_way_of_mixing_does_what_it_says() {
+    let mut analyser = analyser();
+    let (a, b) = (steady(120.0, 0.7, 240), steady(124.0, 6.3, 240));
+    let song_a = song(&a, 55.0, 0, &mut analyser);
+    let song_b = song(&b, 61.7, 1, &mut analyser);
+    let mixed = |options: &Options| mix(song_a.clone(), song_b.clone(), options);
+    let length = |t: &Timeline| t.summary.mix_end - t.summary.mix_start;
+    let usual = mixed(&Options::default());
+
+    // How long it lasts: 1, 2, 4 or 8 bars of two seconds, always over by the end of the song.
+    for bars in [1, 2, 4, 8] {
+        let t = mixed(&Options { mix_beats: bars * 4, ..Options::default() });
+        assert_eq!(t.summary.kind, Kind::BeatMatch);
+        assert!((length(&t) - 2.0 * bars as f64).abs() < 0.05, "{bars} bars took {}", length(&t));
+        assert!(t.summary.mix_end <= song_a.ends + 0.2);
+    }
+
+    // Plain fades keep both songs at their own speeds, and last as long as they're told to.
+    for seconds in [1.0, 4.0, 12.0] {
+        let t = mixed(&Options { style: Style::Plain, fade: Some(seconds), ..Options::default() });
+        assert_eq!((t.summary.kind, t.summary.change), (Kind::ShortFade, None));
+        assert!((length(&t) - seconds).abs() < 0.01);
+        assert!((t.summary.mix_end - song_a.ends).abs() < 0.01);
+        assert!((t.summary.b_start - song_b.starts).abs() < 0.03);
+        assert_eq!(t.summary.settled, t.summary.mix_end);
+    }
+
+    // Back to back, nothing of the two is heard at once.
+    let t = mixed(&Options { style: Style::BackToBack, ..Options::default() });
+    assert_eq!(t.summary.kind, Kind::Cut);
+    assert!((t.summary.mix_start - song_a.ends).abs() < 0.01);
+    assert!(length(&t) < 0.03);
+    assert!((0..t.len()).all(|i| t.frame(i)[0] == 0.0 || t.frame(i)[1] == 0.0));
+    // Unless the user stretches it, which makes it a fade.
+    let t = mixed(&Options { style: Style::BackToBack, start: Some(60.0), length: Some(6.0), ..Options::default() });
+    assert_eq!(t.summary.kind, Kind::ShortFade);
+    assert!((t.summary.mix_start - 60.0).abs() < 0.01 && (length(&t) - 6.0).abs() < 0.01);
+
+    // Whole files: the second one has six quiet seconds first, which the usual mix skips.
+    assert!(usual.summary.b_start > 6.0);
+    // Its beat is steady, so it's counted right back to the start, and that's matched.
+    let t = mixed(&Options { whole: true, ..Options::default() });
+    assert_eq!(t.summary.kind, Kind::BeatMatch);
+    assert!(t.summary.mix_end > song_a.seconds() - 2.6 && t.summary.b_start < 1.0, "{:?}", t.summary);
+    // One with no beat to match in the quiet part fades in.
+    let mut late = (*song_b).clone();
+    let beats = late.beats.as_mut().unwrap();
+    let quiet = beats.times.iter().filter(|t| **t < 6.0).count();
+    beats.times.drain(..quiet);
+    beats.is_bar.drain(..quiet);
+    let t = mix(song_a.clone(), Arc::new(late), &Options { whole: true, ..Options::default() });
+    assert_eq!(t.summary.kind, Kind::ShortFade);
+    assert!((t.summary.mix_end - song_a.seconds()).abs() < 0.01 && t.summary.b_start < 0.01);
+    let t = mixed(&Options { whole: true, style: Style::BackToBack, ..Options::default() });
+    assert!((t.summary.total - song_a.seconds() - song_b.seconds()).abs() < 0.05);
+
+    // The next song goes back to its own speed quickly or slowly.
+    for beats in [4, 16, 32, 64] {
+        let t = mixed(&Options { ease_beats: beats, ..Options::default() });
+        assert!((t.summary.settled - t.summary.mix_end - beats as f64 * 0.5).abs() < 0.1, "{beats} beats took {}", t.summary.settled - t.summary.mix_end);
+    }
+    let (short, near) = (steady(124.0, 0.5, 60), steady(120.0, 0.7, 60));
+    let t = mix(song(&near, 55.0, 0, &mut analyser), song(&short, 61.7, 1, &mut analyser), &Options { ease_beats: 64, ..Options::default() });
+    assert_eq!(t.summary.kind, Kind::BeatMatch, "a long glide is cut short rather than given up");
+    assert!(t.summary.settled < t.summary.total);
+}
+
+#[test]
+fn songs_go_out_and_come_in_where_they_are_marked() {
+    let mut analyser = analyser();
+    let (a, b) = (steady(120.0, 0.7, 240), steady(124.0, 1.3, 240));
+    let song_a = song(&a, 55.0, 0, &mut analyser);
+    let song_b = song(&b, 61.7, 1, &mut analyser);
+    let mixed = |options: &Options| mix(song_a.clone(), song_b.clone(), options).summary;
+    let marked = Options { out_at: Some(70.0), in_at: Some(40.0), ..Options::default() };
+
+    // Beat matched, they go to the nearest bars.
+    let mix = mixed(&marked);
+    assert_eq!(mix.kind, Kind::BeatMatch);
+    assert!((mix.mix_start - 70.0).abs() < 1.05 && (mix.b_start - 40.0).abs() < 1.05);
+    assert_eq!((nearest(&a, mix.mix_start) % 4, nearest(&b, mix.b_start) % 4), (0, 0));
+    // Otherwise they're exact.
+    for style in [Style::Plain, Style::BackToBack] {
+        let mix = mixed(&Options { style, ..marked });
+        assert!((mix.mix_start - 70.0).abs() < 0.01 && (mix.b_start - 40.0).abs() < 0.03, "{style:?}: {mix:?}");
+    }
+    // One that has gone by is left alone, and where the user drags the mix to comes first.
+    assert!(mixed(&Options { not_before: 75.0, ..marked }).mix_start > 100.0);
+    assert!((mixed(&Options { start: Some(30.0), ..marked }).mix_start - 30.0).abs() < 1.05);
+
+    // The longest time that a song plays.
+    for style in [Style::Auto, Style::Plain, Style::BackToBack] {
+        let by = Options { style, leave_by: Some(60.0), ..Options::default() };
+        assert!((mixed(&by).mix_start - 60.0).abs() < 2.05, "{style:?}");
+        let late = mixed(&Options { not_before: 80.0, ..by }).mix_start;
+        assert!((80.0..84.1).contains(&late), "{style:?} was already late, and went at {late}");
+        let early = Options { leave_by: Some(900.0), ..by };
+        assert_eq!(mixed(&early).mix_start, mixed(&Options { style, ..Options::default() }).mix_start, "a short song still ends as usual");
+    }
+}
+
+#[test]
+fn two_singers_are_kept_apart() {
+    let mut analyser = analyser();
+    let (a, b) = (steady(120.0, 0.7, 240), steady(121.0, 0.7, 240));
+    let plain = [song(&a, 55.0, 0, &mut analyser), song(&b, 61.7, 1, &mut analyser)];
+    /// Marks where someone is singing.
+    fn sung(song: &Song, parts: &[(f64, f64)]) -> Arc<Song> {
+        let count = (song.seconds() / VOICE_STEP) as usize;
+        let voices = (0..count).map(|i| i as f64 * VOICE_STEP).map(|t| if parts.iter().any(|(from, to)| t >= *from && t < *to) { 220 } else { 0 });
+        Arc::new(Song { voices: Some(Arc::new(voices.collect())), ..song.clone() })
+    }
+    let both = |t: &Timeline, a: &Song, b: &Song| {
+        let mix = &t.summary;
+        let speed = mix.bpm_a.unwrap_or(1.0) / mix.bpm_b.unwrap_or(1.0);
+        (0..((mix.mix_end - mix.mix_start) * 4.0) as usize)
+            .map(|i| i as f64 / 4.0)
+            .filter(|t| sings(a.voices.as_ref().unwrap(), mix.mix_start + t) && sings(b.voices.as_ref().unwrap(), mix.b_start + t * speed))
+            .count() as f64
+            / 4.0
+    };
+    let apart = Options { part_voices: true, may_shorten: true, ..Options::default() };
+    // The first one sings until the end, but for a gap at 90 to 102 seconds. The second starts singing at 6.
+    let one = sung(&plain[0], &[(10.0, 90.0), (102.0, 130.0)]);
+    let two = sung(&plain[1], &[(6.0, 60.0)]);
+    let usual = mix(one.clone(), two.clone(), &Options::default());
+    assert!(both(&usual, &one, &two) > 1.0, "they'd clash as it is");
+    for style in [Style::Auto, Style::Plain] {
+        let t = mix(one.clone(), two.clone(), &Options { style, fade: Some(8.0), ..apart });
+        assert!(both(&t, &one, &two) <= 0.5, "{style:?} still has {} seconds of both", both(&t, &one, &two));
+        assert_eq!(t.summary.kind, if style == Style::Auto { Kind::BeatMatch } else { Kind::ShortFade });
+    }
+    // With nothing to avoid, or nothing known, it stays where it was.
+    let quiet = sung(&plain[1], &[]);
+    for next in [quiet, plain[1].clone()] {
+        let t = mix(one.clone(), next, &apart);
+        assert_eq!((t.summary.mix_start, t.summary.b_start), (usual.summary.mix_start, usual.summary.b_start));
+    }
+    // The user's own places aren't moved.
+    let marked = Options { out_at: Some(110.0), in_at: Some(20.0), ..apart };
+    let t = mix(one, two, &marked);
+    assert!((t.summary.mix_start - 110.0).abs() < 1.05 && (t.summary.b_start - 20.0).abs() < 1.05);
+}
+
+#[test]
+fn songs_can_play_as_loud_as_they_were_recorded() {
+    let mut analyser = analyser();
+    let quiet: Vec<Frame> = render(&steady(120.0, 0.7, 60), 55.0, 0).iter().map(|f| f.map(|s| s * 0.2)).collect();
+    let levelled = Song::from_frames("Quiet".into(), quiet.clone(), &mut analyser).unwrap();
+    assert!(levelled.gain > 1.5);
+    let raw = levelled.clone().as_recorded();
+    assert!(raw.frames.iter().zip(&quiet).all(|(x, y)| (x[0] - y[0]).abs() < 1e-5));
+    assert_eq!(raw.gain, 1.0);
+    let loudest = |s: &Song| *s.outline.iter().max().unwrap() as f32;
+    assert!(loudest(&raw) * levelled.gain <= loudest(&levelled) + levelled.gain + 1.0, "its picture is as quiet as it is");
+    assert_eq!((raw.starts, raw.ends), (levelled.starts, levelled.ends));
 }

@@ -6,7 +6,7 @@ import { SIXTEEN } from "./look";
 import { keyOf } from "./shortcuts";
 
 /** `on` is for one that can be ticked, and `does` is what it does in the list of shortcuts, so its key shows too. */
-export type MenuItem = { name: string; icon?: IconName; heading?: boolean; danger?: boolean; /** It can't be used now. */ off?: boolean; on?: boolean; does?: ActionId; /** The sixteen colours, to pick one of. */ tones?: { on?: number; pick: (tone: number) => void }; act?: () => void } | "line";
+export type MenuItem = { name: string; icon?: IconName; heading?: boolean; danger?: boolean; /** A dot of this colour before it. */ dot?: string; /** What's after it, and whether that's muted. */ note?: { text: string; muted: boolean }; /** It can't be used now. */ off?: boolean; on?: boolean; does?: ActionId; /** The sixteen colours, to pick one of. */ tones?: { on?: number; pick: (tone: number) => void }; act?: () => void } | "line";
 /** `main` is for the one that drops down from the Menu button. */
 export type MenuAt = { x: number; y: number; items: MenuItem[]; main?: boolean };
 
@@ -71,7 +71,9 @@ export function Menu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
             onClick={() => (onClose(), item.act?.())}
           >
             {item.icon && <Icon name={item.icon} />}
-            {item.name}
+            {item.dot && <span className="dot" style={{ background: item.dot }} />}
+            {item.dot ? <span className="called">{item.name}</span> : item.name}
+            {item.note && <span className={item.note.muted ? "note muted" : "note"} style={{ color: item.dot }}>{item.note.text}<Icon name="muted" /></span>}
             {item.does && keyOf(item.does) && <kbd>{keyOf(item.does)}</kbd>}
           </button>
         ),
@@ -201,17 +203,21 @@ type SaveProps = {
   remember: string;
   /** Whether it asks who made it. */
   signed?: boolean;
+  /** The category a new one starts in, or nothing for the last that was used. */
+  into?: string;
+  /** What to call a new one to begin with, if it came from something with a name. */
+  called?: string;
   newName: () => string;
   onSave: (name: string, category: string, by: string, replace: boolean) => Promise<void>;
   onClose: () => void;
 };
 
 /** Names something the user has made, and chooses where it goes. */
-export function SaveBox({ title, file, categories, suggested, remember, signed, newName, onSave, onClose }: SaveProps) {
+export function SaveBox({ title, file, categories, suggested, remember, into, signed, called: first, newName, onSave, onClose }: SaveProps) {
   const all = [...new Set([...categories, ...suggested])].sort((a, b) => a.localeCompare(b));
-  const [name, setName] = useState(() => file?.name ?? newName());
+  const [name, setName] = useState(() => file?.name ?? (first || newName()));
   const [category, setCategory] = useState(() => {
-    const last = file?.category || localStorage.getItem(remember) || "";
+    const last = file?.category || into || localStorage.getItem(remember) || "";
     return all.includes(last) ? last : suggested[1];
   });
   const [own, setOwn] = useState("");

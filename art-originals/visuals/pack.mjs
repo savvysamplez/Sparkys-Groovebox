@@ -1,4 +1,5 @@
 // Chooses the visuals that passed the tester and puts them in src/visuals, a file for each category.
+// People's favourites are kept by category and number, so new ones go on the end of a category.
 // node pack.mjs <folder with the tester's files> <the 51 from before, or nothing to leave them as they are>
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";

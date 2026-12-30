@@ -119,6 +119,38 @@ pub struct Pads {
     pub match_tempo: bool,
 }
 
+/// What the user has chosen in Options for cutting, saving and new pads. Times are in seconds.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Rules {
+    /// How far a drum hit has to stand out to be cut at, where 1 is usual.
+    pub least: f32,
+    pub apart: f64,
+    pub lead: f64,
+    /// The least that a saved sample fades at its ends.
+    pub ease: f64,
+    /// What a sample's pad is like when it's first put there.
+    pub hold: bool,
+    pub repeat: Repeat,
+    pub fade_in: f64,
+    pub fade_out: f64,
+    pub volume: f32,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        let chop::How { least, apart, lead } = chop::How::default();
+        Self { least, apart, lead, ease: snippet::EASE, hold: false, repeat: Repeat::Off, fade_in: 0.0, fade_out: 0.0, volume: 1.0 }
+    }
+}
+
+impl Rules {
+    fn pad(&self, path: PathBuf, looped: bool) -> Pad {
+        let repeat = if looped { Repeat::Round } else { self.repeat };
+        Pad { path, repeat, hold: self.hold, fade_in: self.fade_in, fade_out: self.fade_out, volume: self.volume, ..Pad::default() }
+    }
+}
+
 /// There used to be only eight.
 fn sixteen<'de, D: Deserializer<'de>>(from: D) -> Result<[Option<Pad>; PADS], D::Error> {
     let mut saved = Vec::<Option<Pad>>::deserialize(from)?.into_iter();
@@ -188,6 +220,7 @@ struct State {
     /// The sound being changed. There's only one, as each can be 20 MB.
     take: Option<Take>,
     pads: Pads,
+    rules: Rules,
     /// The files on the pads, or nothing for one that can't be played.
     files: HashMap<PathBuf, Option<Arc<File>>>,
     fitted: [Option<Fitted>; PADS],
@@ -304,12 +337,27 @@ impl Sampler {
         Ok(self.take_up(id, sound, None, None))
     }
 
+    /// Opens a copy of a song. What's saved from it is always a new sample, and the song is left alone.
+    pub fn open_song(&self, path: &Path) -> Result<Taken> {
+        let id = self.next_id();
+        let (sound, _) = snippet::read(path)?;
+        Ok(self.take_up(id, sound, None, None))
+    }
+
     /// Opens one that was saved.
     pub fn open(&self, path: &Path) -> Result<Taken> {
         let id = self.next_id();
         let (sound, times) = snippet::read(path)?;
         let rhythm = tempo_of(&times).map(|bpm| Rhythm { bars: vec![false; times.len()], times, bpm });
         Ok(self.take_up(id, sound, rhythm, Some(path)))
+    }
+
+    pub fn set_rules(&self, rules: Rules) {
+        self.state.lock().unwrap().rules = rules;
+    }
+
+    fn rules(&self) -> Rules {
+        self.state.lock().unwrap().rules
     }
 
     fn taken(&self, id: u32) -> Result<Take> {
@@ -349,9 +397,10 @@ impl Sampler {
     /// `most` of them.
     pub fn hits(&self, id: u32, from: f64, to: f64, most: usize) -> Result<Vec<f64>> {
         let sound = self.taken(id)?.sound;
+        let Rules { least, apart, lead, .. } = self.rules();
         let at = |seconds: f64| ((seconds.max(0.0) * RATE).round() as usize).min(sound.len());
         let (from, to) = (at(from).min(at(to)), at(to));
-        Ok(chop::hits(&sound[from..to], most).into_iter().map(|cut| (from + cut) as f64 / RATE).collect())
+        Ok(chop::hits(&sound[from..to], most, &chop::How { least, apart, lead }).into_iter().map(|cut| (from + cut) as f64 / RATE).collect())
     }
 
     /// Plays it as it would be with these changes, from `at` seconds into the result.
@@ -403,7 +452,7 @@ impl Sampler {
     #[allow(clippy::too_many_arguments)]
     pub fn save(&self, id: u32, edit: &Edit, beats: &[f64], gain: f32, looped: bool, category: &str, name: &str, old: Option<&Path>) -> Result<PathBuf> {
         let take = self.taken(id)?;
-        let mut sound = snippet::cut(&take.sound, edit, looped);
+        let mut sound = snippet::eased(&take.sound, edit, looped, self.rules().ease.clamp(0.0, 1.0));
         ensure!(sound.len() as f64 >= snippet::SHORTEST * SAMPLE_RATE as f64, "There's nothing in the part you marked");
         ensure!(!too_long(&sound), "That would be longer than {} minutes. Mark a shorter part, or speed it up", LONGEST / 60);
         snippet::turn(&mut sound, gain.clamp(0.0, 4.0));
@@ -431,10 +480,10 @@ impl Sampler {
         let old = old.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")));
         let path = files::keep(&self.folder, category, name, "wav", &snippet::to_wav(sound, beats), old)?;
         let _changing = self.changing.lock().unwrap();
-        let mut pads = {
+        let (mut pads, rules) = {
             let mut state = self.state.lock().unwrap();
             state.files.remove(&path); // so it's read again
-            state.pads.clone()
+            (state.pads.clone(), state.rules)
         };
         let seconds = sound.len() as f64 / RATE;
         let mut found = false;
@@ -443,7 +492,8 @@ impl Sampler {
             found = true;
             pad.path.clone_from(&path);
             match pad.part {
-                None if looped != (pad.repeat != Repeat::Off) => pad.repeat = round(looped),
+                // Pads that start out repeating go on doing it, though the sample itself doesn't.
+                None if looped != (pad.repeat != Repeat::Off) => pad.repeat = if looped { Repeat::Round } else { rules.repeat },
                 None => {}
                 Some((from, to)) => {
                     let (from, to) = (moved(from), moved(to));
@@ -458,7 +508,7 @@ impl Sampler {
         }
         if !found {
             if let Some(empty) = pads.pads.iter_mut().find(|p| p.is_none()) {
-                *empty = Some(Pad { path: path.clone(), repeat: round(looped), ..Pad::default() });
+                *empty = Some(rules.pad(path.clone(), looped));
             }
         }
         self.put(pads);

@@ -5,8 +5,11 @@ mod common;
 use std::{thread::sleep, time::Duration};
 
 use common::{write_song, Rig, Scratch};
-use groovebox_engine::mix::Kind;
-use groovebox_player::{choose::Switches, dj::Ask};
+use groovebox_engine::mix::{Kind, Style, Summary};
+use groovebox_player::{
+    choose::{After, Switches},
+    dj::Ask,
+};
 
 #[test]
 fn plays_a_folder_from_start_to_finish() {
@@ -204,15 +207,15 @@ fn the_user_moves_and_stretches_a_fade() {
 }
 
 #[test]
-fn beats_wait_while_paused_except_for_songs_that_are_asked_for() {
+fn beats_wait_to_be_asked_for_until_that_is_changed() {
     let scratch = Scratch::new("paused");
     let music = scratch.0.join("Music");
     for i in 0..4 {
         write_song(&music.join(format!("{i}.wav")), 118.0 + i as f64, 40, 55.0);
     }
     let database = scratch.0.join("library.db");
-    let mut rig = Rig::new(&database);
-    rig.finder.pause(true).unwrap();
+    let mut rig = Rig::as_installed(&database);
+    assert!(rig.finder.state().unwrap().paused, "nothing is done by itself to start with");
     rig.library.add(&[music]).unwrap();
     rig.finder.wake();
     let ids = rig.order();
@@ -226,13 +229,21 @@ fn beats_wait_while_paused_except_for_songs_that_are_asked_for() {
     assert_eq!(checked(&rig), [ids[2]]);
     assert_eq!(rig.finder.state().unwrap().asked, 0);
 
+    // One that's taken out isn't waited for.
+    rig.library.remove(&[ids[3]]).unwrap();
+    rig.finder.ask(&[ids[3]]).unwrap();
+    rig.finder.forget(&[ids[3]]);
+    assert_eq!(rig.finder.state().unwrap().asked, 0);
+    let music = scratch.0.join("Music");
+    rig.library.add(&[music]).unwrap();
+
     // One that's played needs its beats, and so does the one that comes after it.
     rig.slowly = true; // or they could be over before a busy PC has found them
     rig.desk.ask(Ask::Play(ids[0]));
     rig.play_until("the ones that are playing", |_| rig_done(&database, 3));
     rig.finder.stop();
-    let rig = Rig::new(&database);
-    assert!(rig.finder.state().unwrap().paused, "it's still paused after a restart");
+    let rig = Rig::as_installed(&database);
+    assert!(rig.finder.state().unwrap().paused, "it's still off after a restart");
     rig.finder.pause(false).unwrap();
     rig.find_all_beats();
     assert_eq!(checked(&rig).len(), 4);
@@ -241,4 +252,109 @@ fn beats_wait_while_paused_except_for_songs_that_are_asked_for() {
 /// Whether this many songs have had their beats found.
 fn rig_done(database: &std::path::Path, count: i64) -> bool {
     groovebox_player::library::Library::open(database).unwrap().progress().unwrap().done >= count
+}
+
+#[test]
+fn auto_mix_follows_its_options() {
+    let scratch = Scratch::new("options");
+    let music = scratch.0.join("Music");
+    for i in 0..4 {
+        write_song(&music.join(format!("{i}.wav")), 120.0 + i as f64, 140, 55.0 + 4.0 * i as f64);
+    }
+    let mut rig = Rig::new(&scratch.0.join("library.db"));
+    rig.library.add(&[music]).unwrap();
+    rig.find_all_beats();
+    let ids = rig.order();
+    let later = rig.library.new_list("Later").unwrap();
+    rig.library.add_to_list(later, &[ids[3]]).unwrap();
+    rig.desk.ask(Ask::Play(ids[0]));
+    rig.wait_playing(ids[0]);
+    rig.slowly = true;
+    let usual = rig.play_until("the usual mix", |n| n.mix.is_some());
+    assert_eq!(usual.mix.as_ref().unwrap().kind, Kind::BeatMatch);
+    let length = |m: &Summary| m.mix_end - m.mix_start;
+
+    let set = |rig: &Rig, switches| rig.desk.ask(Ask::Switches(switches));
+    let plain = Switches::default();
+    set(&rig, Switches { bars: 2, glide: 8, ..plain });
+    rig.play_until("a short mix with a slow glide", |n| n.mix.as_ref().is_some_and(|m| (length(m) - 4.0).abs() < 0.1 && (m.settled - m.mix_end - 16.0).abs() < 0.2));
+    set(&rig, Switches { style: Style::Plain, fade: 6.0, ..plain });
+    rig.play_until("a plain fade", |n| n.mix.as_ref().is_some_and(|m| m.kind == Kind::ShortFade && (length(m) - 6.0).abs() < 0.1));
+    set(&rig, Switches { style: Style::BackToBack, ..plain });
+    rig.play_until("one after the other", |n| n.mix.as_ref().is_some_and(|m| m.kind == Kind::Cut));
+    set(&rig, Switches { longest: 40.0, ..plain });
+    rig.play_until("an early mix", |n| n.mix.as_ref().is_some_and(|m| (m.mix_start - 40.0).abs() < 2.1));
+    // Moved on by hand, a song gets its time from there.
+    rig.desk.ask(Ask::Seek { number: rig.now().number, seconds: 12.0 });
+    rig.play_until("a later one", |n| n.mix.as_ref().is_some_and(|m| (m.mix_start - 52.0).abs() < 2.1));
+
+    // Marks are kept with the songs.
+    rig.library.set_mix_points(ids[0], None, Some(34.0)).unwrap();
+    rig.library.set_mix_points(ids[1], Some(9.0), None).unwrap();
+    set(&rig, plain);
+    rig.desk.ask(Ask::Marked(ids[0]));
+    rig.play_until("the marks", |n| n.mix.as_ref().is_some_and(|m| (m.mix_start - 34.0).abs() < 1.1 && (m.b_start - 9.0).abs() < 1.1));
+    rig.library.set_mix_points(ids[0], None, None).unwrap();
+    rig.desk.ask(Ask::Marked(ids[0]));
+    rig.play_until("the usual place", |n| n.mix.as_ref().is_some_and(|m| m.mix_start > 50.0));
+
+    // As loud as it was recorded, its picture is a different size.
+    let before = usual.next.as_ref().unwrap().outline.clone();
+    set(&rig, Switches { level: false, ..plain });
+    rig.play_until("the song as it was recorded", |n| n.mix.is_some() && n.next.as_ref().is_some_and(|s| !s.loading && s.outline != before));
+    set(&rig, plain);
+    rig.play_until("the levelled one again", |n| n.mix.is_some() && n.next.as_ref().is_some_and(|s| s.outline == before));
+
+    // What comes once the queue is empty.
+    set(&rig, Switches { after: After::List, after_list: Some(later), ..plain });
+    rig.play_until("the other list", |n| n.mix.is_some() && n.next.as_ref().is_some_and(|s| s.id == ids[3]));
+    set(&rig, Switches { after: After::List, after_list: Some(999), ..plain });
+    rig.play_until("the usual list, as that one's gone", |n| n.next.as_ref().is_some_and(|s| s.id == ids[1]));
+    set(&rig, Switches { after: After::Stop, ..plain });
+    rig.play_until("nothing next", |n| n.next.is_none() && n.mix.is_none());
+    rig.desk.ask(Ask::Queue { songs: vec![ids[2]], next: false });
+    rig.play_until("the queue still counts", |n| n.mix.is_some() && n.next.as_ref().is_some_and(|s| s.id == ids[2]));
+    set(&rig, Switches { after: After::Stop, longest: 1.0, ..plain });
+    rig.slowly = false;
+    rig.wait_playing(ids[2]);
+    rig.play_until("the end", |n| !n.playing);
+    assert!(rig.longest_gap() < 0.35, "{} seconds of silence", rig.longest_gap());
+    assert!(rig.notices.lock().unwrap().is_empty(), "{:?}", rig.notices);
+}
+
+#[test]
+fn keys_and_singing_are_only_listened_for_when_wanted() {
+    let scratch = Scratch::new("ears");
+    let music = scratch.0.join("Music");
+    for i in 0..4 {
+        write_song(&music.join(format!("{i}.wav")), 120.0 + i as f64, 140, 55.0 + 4.0 * i as f64);
+    }
+    let mut rig = Rig::new(&scratch.0.join("library.db"));
+    rig.library.add(&[music]).unwrap();
+    rig.find_all_beats();
+    let ids = rig.order();
+    rig.desk.ask(Ask::Play(ids[0]));
+    rig.wait_playing(ids[0]);
+    rig.slowly = true;
+    let library = rig.library.clone();
+    let sung = |id: i64| library.voices(id).unwrap();
+    rig.play_until("the first mix", |n| n.mix.is_some());
+    assert_eq!((rig.finder.state().unwrap().keys, sung(ids[0])), (0, None));
+
+    // Singing only matters in the two that are about to be mixed.
+    rig.desk.ask(Ask::Switches(Switches { part_voices: true, ..Switches::default() }));
+    rig.play_until("both to be listened to", |_| sung(ids[0]).is_some() && sung(ids[1]).is_some());
+    sleep(Duration::from_millis(300));
+    assert_eq!((sung(ids[2]), sung(ids[3]), rig.finder.state().unwrap().keys), (None, None, 0));
+    assert!(sung(ids[0]).unwrap().len() > 60);
+
+    // Shuffle could pick any of them, so it needs all their keys.
+    rig.desk.ask(Ask::Switches(Switches { shuffle: true, match_keys: true, ..Switches::default() }));
+    let finder = |rig: &Rig| rig.finder.state().unwrap().keys;
+    let clock = std::time::Instant::now();
+    while finder(&rig) < 4 {
+        assert!(clock.elapsed() < Duration::from_secs(60), "only {} keys were found", finder(&rig));
+        rig.listen(0.1);
+    }
+    assert!(rig.library.voices(ids[3]).unwrap().is_none());
 }

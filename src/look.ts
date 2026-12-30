@@ -10,8 +10,6 @@ export type Look = {
   /** Each plan remembers which it was given. */
   controls?: Partial<Record<Plan, Controls>>;
   colours: Colours;
-  /** The user made the sampler smaller, so it leaves room for the rest of the window. */
-  small?: boolean;
   /** Whether these panels are open. If it isn't said, that depends on how much room there is. */
   shelf?: boolean;
   pad?: boolean;

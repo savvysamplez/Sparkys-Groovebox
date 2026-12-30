@@ -12,20 +12,20 @@ type Props = {
   /** What holds the size in its style, and what's as big as it says. */
   holder: string;
   area: string;
+  /** Which way it grows. The panel on the right gets wider as its edge goes left. */
+  way?: 1 | -1;
 };
 
-const sideways = (which: Size) => which === "left" || which === "right";
-const styleFor = (which: Size) => (sideways(which) ? `--${which}` : "--height");
+const sideways = (which: Size) => which === "left" || which === "right" || which === "mixerWide" || which === "insertsWide";
+const styleFor = (which: Size) => (which === "mixerWide" ? "--wide" : which === "insertsWide" ? "--effects-wide" : sideways(which) ? `--${which}` : "--height");
 
 /** What to put in the holder's style. */
 export const sizeOf = (sizes: Sizes, ...which: Size[]) =>
   Object.fromEntries(which.flatMap((w) => (sizes[w] === undefined ? [] : [[styleFor(w), `${sizes[w]}px`]]))) as CSSProperties;
 
-export function Edge({ name, which, holder, area }: Props) {
+export function Edge({ name, which, holder, area, way = which === "right" ? -1 : 1 }: Props) {
   const { sizes, onSizes } = useAreas();
   const across = sideways(which);
-  // The panel on the right gets wider as its edge goes left.
-  const way = which === "right" ? -1 : 1;
   const placeOf = (e: PointerEvent) => (across ? e.clientX : e.clientY);
   const measure = (el: HTMLElement) => el.getBoundingClientRect()[across ? "width" : "height"];
   const drag = useRef<{ began: number; size: number; moved: boolean; box: HTMLElement; sized: HTMLElement } | null>(null);

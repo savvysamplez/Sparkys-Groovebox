@@ -1,34 +1,36 @@
 import type { MouseEvent } from "react";
-import { clock, engine, plural, type Now, type Progress, type Queued, type Song, type Switches } from "./engine";
+import { clock, engine, plural, type Now, type Queued, type Song } from "./engine";
 import { Fold, Grow, useArea } from "./Area";
+import { ONLY_OURS } from "./Bands";
 import { Icon } from "./icons";
 import { useReorder } from "./Reorder";
-import { Tool } from "./Tip";
 
 type Props = {
   now: Now;
   songs: Map<number, Song>;
-  switches: Switches;
-  progress: Progress;
   sourceName: string;
-  onSwitches: (switches: Switches) => void;
   onMenu: (e: MouseEvent, queued: Queued) => void;
-  onPause: (paused: boolean) => void;
+  /** Whether other apps are being listened to, which can't be mixed. */
+  notOurs: boolean;
+  /** Works the decks by hand, or lets the songs mix themselves. */
+  onDj: (on: boolean) => void;
 };
 
-const LIMITS = [2, 4, 6, 8, 10, 12, 16];
-
-export function Queue({ now, songs, switches, progress, sourceName, onSwitches, onMenu, onPause }: Props) {
+export function Queue({ now, songs, sourceName, onMenu, notOurs, onDj }: Props) {
   const { queue } = now;
   const seconds = queue.reduce((sum, q) => sum + (songs.get(q.id)?.seconds ?? 0), 0);
 
   const rows = useReorder(queue.map((q) => q.entry), (entry, to) => engine.press({ do: "move", entry, to }));
 
-  const flip = (name: "shuffle" | "noReplay" | "repeat") => () => onSwitches({ ...switches, [name]: !switches[name] });
-  const finished = progress.done >= progress.total;
-
   return (
-    <aside {...useArea("queue", now.hands ? "end byHand" : "end")}>
+    <aside {...useArea("queue", "end")}>
+      <div className="heading modes" role="group" aria-label="Who does the mixing">
+        {([false, true] as const).map((dj) => (
+          <button key={String(dj)} aria-pressed={!!now.hands === dj} disabled={notOurs} title={notOurs ? ONLY_OURS : dj ? "Two decks to mix by hand" : "The songs mix themselves"} onClick={() => !!now.hands === dj || onDj(dj)}>
+            {dj ? "DJ" : "Auto mix"}
+          </button>
+        ))}
+      </div>
       <section className="queue">
         <div className="heading">
           <h2>Queue</h2>
@@ -63,58 +65,6 @@ export function Queue({ now, songs, switches, progress, sourceName, onSwitches, 
           })}
         </ol>
       </section>
-      <section className="options" aria-label="Playback settings">
-        <Switch name="Shuffle" hint="Favours songs close in tempo" on={switches.shuffle} onFlip={flip("shuffle")} />
-        <Switch name="Don’t replay played songs" on={switches.noReplay} onFlip={flip("noReplay")} />
-        <Switch name="Repeat" on={switches.repeat} onFlip={flip("repeat")} />
-        <label className="limit">
-          <span>
-            Speed change limit
-            <small>Bigger gaps echo out</small>
-          </span>
-          <select className="box" value={switches.maxChange} onChange={(e) => onSwitches({ ...switches, maxChange: Number(e.target.value) })}>
-            {LIMITS.map((limit) => (
-              <option key={limit} value={limit}>
-                {limit}%
-              </option>
-            ))}
-          </select>
-        </label>
-      </section>
-      <div className="progress">
-        {progress.total > 0 && (
-          <>
-            <div className="row">
-              <small>
-                {finished
-                  ? `BPMs checked in all ${plural(progress.total, "song")}`
-                  : progress.asked > 0 && progress.paused
-                    ? `Finding BPMs: ${plural(progress.asked, "song")} to go`
-                    : `${progress.paused ? "BPMs paused" : "Finding BPMs"}: ${progress.done.toLocaleString("en-GB")} of ${plural(progress.total, "song")}`}
-              </small>
-              {!finished &&
-                (progress.paused && progress.asked === 0 ? (
-                  <Tool icon="play" name="Find BPMs" hint="Carries on with the rest of your songs" onClick={() => onPause(false)} />
-                ) : (
-                  <Tool icon="pause" name="Pause finding BPMs" hint="Stops after the song it’s on. Songs you play, or ask for, still get done" onClick={() => onPause(true)} />
-                ))}
-            </div>
-            {!finished && <progress value={progress.done} max={progress.total} aria-label="Finding BPMs" />}
-          </>
-        )}
-      </div>
     </aside>
-  );
-}
-
-function Switch({ name, hint, on, onFlip }: { name: string; hint?: string; on: boolean; onFlip: () => void }) {
-  return (
-    <div className="row" onClick={onFlip}>
-      <span>
-        {name}
-        {hint && <small>{hint}</small>}
-      </span>
-      <button className="switch" role="switch" aria-label={name} aria-checked={on} onClick={(e) => (e.stopPropagation(), onFlip())} />
-    </div>
   );
 }

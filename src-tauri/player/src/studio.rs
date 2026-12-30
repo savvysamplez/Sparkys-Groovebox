@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU32, Ordering::Relaxed},
-        mpsc::Sender,
+        mpsc::{channel, Sender},
         Arc, Mutex,
     },
     thread,
@@ -17,19 +17,23 @@ use std::{
 
 use anyhow::{ensure, Context, Result};
 use groovebox_engine::{
+    console::{Bus, Effect, Lane, Mix, Sides, Split, Strip, BUSES},
     deck::Command,
     dsp,
     grab::{small, Small},
     pads::Sample,
-    score::{Clip, Score, Turn, LONGEST, TRACKS},
+    score::{self, Clip, Ending, Score, Turn, LONGEST},
     snippet::{self, Edit},
-    SAMPLE_RATE,
+    song,
+    wires::{Levels, Room},
+    Frame, SAMPLE_RATE,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{
     dj::{Ask, Desk},
     files::{self, Made},
+    inserts::{self, Inserts, Wanted},
 };
 
 const RATE: f64 = SAMPLE_RATE as f64;
@@ -38,6 +42,13 @@ const MOST: usize = 600;
 const PICTURE: usize = 120;
 const PAUSE: Duration = Duration::from_millis(200);
 const ENDING: &str = "groove";
+/// Where copies go that are made by themselves, and the most a loud song is turned up.
+const SAFE: &str = "Safe copies";
+const MOST_UP: f32 = 8.0;
+/// The most that's read of a groove. Plugins can have a lot to remember.
+const BIGGEST: u64 = 200_000_000;
+/// The loudest a track, a bus or the master can be.
+const LOUDEST: f32 = 4.0;
 
 /// What to play. Times are in beats.
 #[derive(Clone, Debug, Deserialize)]
@@ -45,12 +56,136 @@ pub struct Plan {
     /// How long a beat is, in seconds.
     pub beat: f64,
     pub beats: f64,
-    pub levels: [f32; TRACKS],
+    pub mix: Mixing,
+    /// Some of the tracks have effects of the user's own.
+    #[serde(default)]
+    pub wired: bool,
     pub looped: bool,
     /// The only part that goes round, from one beat to another.
     #[serde(default)]
     pub around: Option<[f64; 2]>,
+    /// How long to fade where a sample is cut into, in seconds. It's 3 ms if it isn't said.
+    #[serde(default)]
+    pub ease: Option<f64>,
+    #[serde(default)]
+    pub clicks: Option<Clicks>,
     pub parts: Vec<Part>,
+}
+
+/// The mixer, as `console::Mix` has it. There can be any number of strips, and any that aren't said are as they'd be
+/// if they'd never been touched.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Mixing {
+    pub strips: Vec<Channel>,
+    pub buses: [Return; BUSES],
+    pub direct: f32,
+    pub master: f32,
+    #[serde(default)]
+    pub mono: bool,
+    pub dim: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Channel {
+    /// The track's number, which it keeps when it's moved.
+    #[serde(default)]
+    pub id: u32,
+    pub gains: Sides,
+    #[serde(default)]
+    pub sends: [Sides; BUSES],
+    #[serde(default)]
+    pub into: Option<usize>,
+    #[serde(default)]
+    pub splits: Vec<Beside>,
+}
+
+/// Chains that are side by side in a track's rack, as `console::Split` has them.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Beside {
+    /// What the effects after it are known by.
+    pub id: u32,
+    pub lanes: Vec<Chain>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Chain {
+    pub id: u32,
+    pub gains: Sides,
+    /// The racks inside it.
+    #[serde(default)]
+    pub splits: Vec<Beside>,
+}
+
+fn splits(all: &[Beside], one: impl Fn(f32) -> f32 + Copy) -> Vec<Split> {
+    all.iter().map(|b| Split { id: b.id, lanes: b.lanes.iter().map(|l| Lane { id: l.id, gains: l.gains.map(one), splits: splits(&l.splits, one) }).collect() }).collect()
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Return {
+    pub gains: Sides,
+    pub effect: Sent,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Sent {
+    None,
+    Reverb { seconds: f32, before: f32, tone: f32 },
+    Delay { seconds: f32, again: f32, tone: f32, cross: bool },
+}
+
+impl Default for Mixing {
+    fn default() -> Self {
+        Self { strips: Vec::new(), buses: [Return { gains: [0.0; 2], effect: Sent::None }; BUSES], direct: 1.0, master: 1.0, mono: false, dim: 1.0 }
+    }
+}
+
+impl Mixing {
+    fn mix(&self) -> Mix {
+        let one = |level: f32| if level.is_finite() { level.clamp(0.0, LOUDEST) } else { 0.0 };
+        let mut mix = Mix { direct: one(self.direct), master: one(self.master), mono: self.mono, dim: one(self.dim), ..Mix::default() };
+        mix.strips = self.strips.iter().map(|c| Strip { id: c.id, gains: c.gains.map(one), sends: c.sends.map(|s| s.map(one)), into: c.into, splits: splits(&c.splits, one) }).collect();
+        mix.buses = self.buses.map(|b| Bus {
+            gains: b.gains.map(one),
+            effect: match b.effect {
+                Sent::None => Effect::None,
+                Sent::Reverb { seconds, before, tone } => Effect::Reverb { seconds: one(seconds / 5.0) * 5.0, before: one(before).min(0.25), tone: one(tone) },
+                Sent::Delay { seconds, again, tone, cross } => Effect::Delay { seconds: one(seconds), again: one(again), tone: one(tone), cross },
+            },
+        });
+        mix
+    }
+}
+
+/// How loud everything is, for the meters.
+#[derive(Clone, Debug, Serialize)]
+pub struct Meters {
+    pub tracks: Vec<Sides>,
+    /// The two buses and the master.
+    pub ends: Vec<Sides>,
+    pub clipped: bool,
+    /// The beat it has got to, and the seconds, which is what a wave that moves knobs goes by. See `Controls::runs`.
+    pub runs: [f64; 2],
+}
+
+/// The metronome, as `score::Clicks` has it.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Clicks {
+    pub level: f32,
+    pub always: bool,
+    pub bar: usize,
+    pub count: usize,
+}
+
+/// How a finished song is saved.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+pub struct Finish {
+    /// In 24 bits, and not 16.
+    pub deep: bool,
+    /// As loud as the songs in the library are played.
+    pub level: bool,
+    /// The reverb and the delay may ring on past the end.
+    pub ring: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -143,11 +278,27 @@ pub struct Studio {
     asked: Arc<AtomicU32>,
     /// Held while a sample is looked at, as many at once would take a lot of memory.
     looking: Arc<Mutex<Reader>>,
+    /// How loud the tracks that were sent last are.
+    levels: Arc<Mutex<Option<Arc<Levels>>>>,
+    /// Where the sound thread sends what it has finished with.
+    done: Sender<Box<Room>>,
+    /// The user's own plugins on the tracks.
+    pub inserts: Arc<Inserts>,
 }
 
 impl Studio {
-    pub fn new(folder: PathBuf, desk: Desk, send: Sender<Command>) -> Self {
-        Self { folder, desk, send, state: Arc::default(), asked: Arc::default(), looking: Arc::default() }
+    /// Where the user's grooves are saved.
+    pub fn folder(&self) -> Result<&Path> {
+        std::fs::create_dir_all(&self.folder).context("The folder couldn't be made")?;
+        Ok(&self.folder)
+    }
+
+    pub fn new(folder: PathBuf, desk: Desk, send: Sender<Command>, tell: impl Fn(inserts::News) + Send + Sync + 'static) -> Self {
+        let (done, finished) = channel();
+        // Letting go of them takes time, which nothing else should have to wait for.
+        thread::spawn(move || finished.into_iter().for_each(drop::<Box<Room>>));
+        let inserts = Arc::new(Inserts::new(desk.controls.clone(), send.clone(), tell));
+        Self { folder, desk, send, state: Arc::default(), asked: Arc::default(), looking: Arc::default(), levels: Arc::default(), done, inserts }
     }
 
     pub fn sound(&self, path: &Path, cut: Option<&Cut>) -> Result<Sound> {
@@ -200,7 +351,15 @@ impl Studio {
             clips.push(Clip { sound: sounds[&key].clone(), track: part.track, at, len, every: frames(part.every), skip: frames(part.skip) });
         }
         state.sounds = sounds;
-        let score = Score::new(clips, frames(plan.beats), beat, plan.levels.map(|l| l.clamp(0.0, 2.0)), plan.looped);
+        let score = Score::new(clips, frames(plan.beats), beat, plan.mix.mix(), plan.looped);
+        let score = match plan.ease {
+            Some(seconds) => score.eased(seconds),
+            None => score,
+        };
+        let score = match plan.clicks {
+            Some(Clicks { level, always, bar, count }) => score.clicks(score::Clicks { level: level.clamp(0.0, 1.5), always, bar, count }),
+            None => score,
+        };
         Ok(match plan.around {
             Some([from, to]) => score.around(frames(from), frames(to)),
             None => score,
@@ -215,15 +374,23 @@ impl Studio {
             return Ok(()); // there's a newer one waiting
         }
         let score = Arc::new(Self::score(&mut state, plan)?);
-        self.lend(&mut state, score);
+        self.lend(&mut state, score, plan.wired || plan.mix.strips.iter().any(|s| !s.splits.is_empty()));
+        if plan.wired {
+            self.inserts.again();
+        }
         Ok(())
     }
 
-    fn lend(&self, state: &mut State, score: Arc<Score>) {
+    fn lend(&self, state: &mut State, score: Arc<Score>, wired: bool) {
         // Scores the sound thread has finished with can go now.
         state.lent.retain(|s| Arc::strong_count(s) > 1);
         state.lent.push(score.clone());
-        let _ = self.send.send(Command::Studio(Turn::Load(score)));
+        let room = Box::new(score.room(wired).back_to(self.done.clone()));
+        let shown = room.shown();
+        if let Some(last) = self.levels.lock().unwrap().replace(shown.clone()) {
+            shown.begin_as(&last);
+        }
+        let _ = self.send.send(Command::Studio(Turn::Load(score, room)));
     }
 
     /// Stops, and lets go of all the samples, unless it's wanted again meanwhile.
@@ -232,6 +399,7 @@ impl Studio {
         let turn = self.asked.fetch_add(1, Relaxed) + 1;
         let studio = self.clone();
         thread::spawn(move || {
+            studio.inserts.close();
             thread::sleep(PAUSE); // for it to go quiet
             for _ in 0..2 {
                 let mut state = studio.state.lock().unwrap();
@@ -241,7 +409,7 @@ impl Studio {
                 state.sounds.clear();
                 *studio.looking.lock().unwrap() = Reader::default();
                 // The second time, the sound thread has let go of what it had the first time.
-                studio.lend(&mut state, Arc::new(Score::new(Vec::new(), 1, 1.0, [0.0; TRACKS], false)));
+                studio.lend(&mut state, Arc::new(Score::new(Vec::new(), 1, 1.0, Mix::default(), false)), false);
                 drop(state);
                 thread::sleep(PAUSE);
             }
@@ -272,20 +440,38 @@ impl Studio {
         }
     }
 
-    /// The finished sound, and when its beats are.
-    pub fn finish(&self, plan: &Plan) -> Result<(Vec<Small>, Vec<f64>)> {
-        let score = Self::score(&mut self.state.lock().unwrap(), plan)?;
-        let mut sound = score.render();
-        ensure!(sound.iter().any(|f| *f != [0.0; 2]), "There’s nothing to hear in it yet");
-        dsp::limit(&mut sound, 0.98);
-        let beats = (0..plan.beats.round() as usize).map(|i| i as f64 * plan.beat).collect();
+    pub fn meters(&self) -> Meters {
+        Meters { tracks: self.levels.lock().unwrap().as_ref().map_or_else(Vec::new, |l| l.all()), ends: self.desk.controls.meters().to_vec(), clipped: self.desk.controls.clipped.load(Relaxed), runs: self.desk.controls.runs() }
+    }
+
+    /// Puts out the light that says the master was too loud.
+    pub fn unclip(&self) {
+        self.desk.controls.clipped.store(false, Relaxed);
+    }
+
+    /// The finished sound, and when its beats are. One that goes round still does so without a gap.
+    pub fn finish(&self, plan: &Plan, effects: &[Wanted], ring: bool) -> Result<(Vec<Small>, Vec<f64>)> {
+        let (sound, beats) = self.mixed(plan, effects, false, if plan.looped { Ending::Round } else { past(ring) })?;
         Ok((sound.into_iter().map(small).collect(), beats))
     }
 
+    fn mixed(&self, plan: &Plan, effects: &[Wanted], level: bool, ending: Ending) -> Result<(Vec<Frame>, Vec<f64>)> {
+        let score = Self::score(&mut self.state.lock().unwrap(), plan)?;
+        let mut sound = self.inserts.finish(effects, |effects| score.render_with(ending, effects))?;
+        ensure!(sound.iter().any(|f| *f != [0.0; 2]), "There’s nothing to hear in it yet");
+        if let Some(gain) = level.then(|| song::to_usual(&sound)).transpose()?.flatten() {
+            sound.iter_mut().flatten().for_each(|s| *s *= gain.min(MOST_UP));
+        }
+        dsp::limit(&mut sound, 0.98);
+        let beats = (0..plan.beats.round() as usize).map(|i| i as f64 * plan.beat).collect();
+        Ok((sound, beats))
+    }
+
     /// Saves the finished sound as a song, and gives back where it went.
-    pub fn save_song(&self, plan: &Plan, category: &str, name: &str, old: Option<&Path>) -> Result<PathBuf> {
-        let (sound, beats) = self.finish(plan)?;
-        files::keep(&self.folder, category, name, "wav", &snippet::to_wav(&sound, &beats), old)
+    pub fn save_song(&self, plan: &Plan, effects: &[Wanted], how: Finish, category: &str, name: &str, old: Option<&Path>) -> Result<PathBuf> {
+        let (sound, beats) = self.mixed(plan, effects, how.level, past(how.ring))?;
+        let file = if how.deep { snippet::to_deep_wav(&sound, &beats) } else { snippet::to_wav(&sound.into_iter().map(small).collect::<Vec<_>>(), &beats) };
+        files::keep(&self.folder, category, name, "wav", &file, old)
     }
 
     // ---- The ones that are saved ----
@@ -299,9 +485,31 @@ impl Studio {
         files::keep(&self.folder, category, name, ENDING, text.as_bytes(), old)
     }
 
+    /// Keeps a copy beside the others, named for when it was made, as `2026-12-30 14-58-00`. Only so many are
+    /// kept of each groove, and the oldest go first. Nothing that was saved by hand is ever taken away.
+    pub fn keep_safe(&self, name: &str, when: &str, text: &str, most: usize) -> Result<PathBuf> {
+        ensure!(is_time(when), "That isn’t a time");
+        let short: String = name.chars().take(38).collect(); // so there's room for the time
+        let path = files::keep(&self.folder, SAFE, &format!("{short} {when}"), ENDING, text.as_bytes(), None)?;
+        let stem = |path: &Path| path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let start = stem(&path).strip_suffix(when).unwrap_or_default().to_owned();
+        let place = path.parent().context("It has no folder")?;
+        let mut copies: Vec<(String, PathBuf)> = std::fs::read_dir(place)?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| is_groove(p))
+            .filter_map(|p| Some((stem(&p).strip_prefix(&start).filter(|t| is_time(t))?.to_owned(), p)))
+            .collect();
+        copies.sort();
+        for (_, old) in copies.iter().take(copies.len().saturating_sub(most.max(1))) {
+            std::fs::remove_file(old).context("An old copy couldn’t be taken away")?;
+        }
+        Ok(path)
+    }
+
     pub fn open(&self, path: &Path) -> Result<String> {
         ensure!(is_groove(path), "That isn’t a groove");
-        ensure!(std::fs::metadata(path).context("It couldn’t be opened")?.len() < 5_000_000, "It’s too big to be a groove");
+        ensure!(std::fs::metadata(path).context("It couldn’t be opened")?.len() < BIGGEST, "It’s too big to be a groove");
         std::fs::read_to_string(path).context("It couldn’t be opened")
     }
 
@@ -309,6 +517,15 @@ impl Studio {
         ensure!(is_groove(path), "That isn’t a groove");
         files::delete(&self.folder, path)
     }
+}
+
+fn past(ring: bool) -> Ending {
+    if ring { Ending::Ring } else { Ending::Cut }
+}
+
+/// Whether it's written as `2026-12-30 14-58-00`.
+fn is_time(text: &str) -> bool {
+    text.len() == 19 && text.bytes().zip(b"0000-00-00 00-00-00").all(|(t, like)| if *like == b'0' { t.is_ascii_digit() } else { t == *like })
 }
 
 fn is_groove(path: &Path) -> bool {

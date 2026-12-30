@@ -6,36 +6,39 @@ import type { Span } from "./span.ts";
 /** Cuts are made this much before the beat, so the start of the drum isn't cut off. */
 const LEAD = 0.005;
 export const SHORTEST = 0.05;
-/** Beats in the part that's kept to begin with. */
-const FIRST = 16;
+/** Bars in the part that's kept to begin with. */
+const FIRST = 4;
 
 const between = (low: number, x: number, high: number) => Math.max(low, Math.min(high, x));
 
 /** The closest place to cut on a beat, or the same time if there's no beat within `reach` seconds. */
-export function snap(time: number, beats: number[], reach = Infinity): number {
+export function snap(time: number, beats: number[], reach = Infinity, lead = LEAD): number {
   if (beats.length < 2) return time;
   const gap = (beats[beats.length - 1] - beats[0]) / (beats.length - 1);
   const nearest = beats.reduce((best, beat) => (Math.abs(beat - time) < Math.abs(best - time) ? beat : best));
-  const cut = Math.max(0, nearest - LEAD);
+  const cut = Math.max(0, nearest - lead);
   return Math.abs(nearest - time) > gap * 0.6 || Math.abs(cut - time) > reach ? time : cut;
 }
 
-/** What to keep to begin with: the last few bars, or the last few seconds if there's no beat. */
-export function firstPart(seconds: number, rhythm: Rhythm | null): Span {
+/** What to keep to begin with: the last few bars, or the last few seconds if there's no beat. `wanted`
+ * is how many bars, and 0 is all of it. Without `whole` it ends where the sound does. */
+export function firstPart(seconds: number, rhythm: Rhythm | null, wanted = FIRST, whole = true, lead = LEAD): Span {
+  if (wanted === 0) return { from: 0, to: seconds };
   const plain = { from: Math.max(0, seconds - 8), to: seconds };
   if (!rhythm) return plain;
-  const { times, bars } = rhythm;
-  for (const count of [FIRST, FIRST / 2, FIRST / 4]) {
+  const { times, bars, bpm } = rhythm;
+  if (!whole) return { from: Math.max(0, seconds - (wanted * 4 * 60) / bpm), to: seconds };
+  for (let count = wanted * 4; count >= 4; count /= 2) {
     for (let last = times.length - 1; last >= count; last--) {
-      if (bars[last] && bars[last - count]) return { from: snap(times[last - count], times), to: snap(times[last], times) };
+      if (bars[last] && bars[last - count]) return { from: snap(times[last - count], times, undefined, lead), to: snap(times[last], times, undefined, lead) };
     }
   }
   return plain;
 }
 
 /** Moves one end of the part that's kept, or all of it, to a time. */
-export function move(part: Span, what: "from" | "to" | "all", time: number, seconds: number, beats: number[], reach?: number): Span {
-  const at = between(0, snap(time, beats, reach), seconds);
+export function move(part: Span, what: "from" | "to" | "all", time: number, seconds: number, beats: number[], reach?: number, lead?: number): Span {
+  const at = between(0, snap(time, beats, reach, lead), seconds);
   if (what === "from") return { from: Math.min(at, part.to - SHORTEST), to: part.to };
   if (what === "to") return { from: part.from, to: Math.max(at, part.from + SHORTEST) };
   const long = part.to - part.from;
@@ -44,8 +47,8 @@ export function move(part: Span, what: "from" | "to" | "all", time: number, seco
 }
 
 /** The part from one place to another, whichever comes first. */
-export function mark(a: number, b: number, seconds: number, beats: number[], reach?: number): Span {
-  const [from, to] = [Math.min(a, b), Math.max(a, b)].map((t) => between(0, snap(t, beats, reach), seconds));
+export function mark(a: number, b: number, seconds: number, beats: number[], reach?: number, lead?: number): Span {
+  const [from, to] = [Math.min(a, b), Math.max(a, b)].map((t) => between(0, snap(t, beats, reach, lead), seconds));
   return to - from >= SHORTEST ? { from, to } : { from: Math.min(from, seconds - SHORTEST), to: Math.min(from, seconds - SHORTEST) + SHORTEST };
 }
 
@@ -74,8 +77,8 @@ export function gridLines(rhythm: Rhythm, grid: Grid): Line[] {
 }
 
 /** Moves every beat along by the same time. An end that's on one of the grid's lines goes with it. */
-export function moveBeats(rhythm: Rhythm, part: Span, by: number, seconds: number, lines = rhythm.times): { rhythm: Rhythm; part: Span } {
-  const on = (time: number) => lines.some((b) => Math.abs(Math.max(0, b - LEAD) - time) < 0.001);
+export function moveBeats(rhythm: Rhythm, part: Span, by: number, seconds: number, lines = rhythm.times, lead = LEAD): { rhythm: Rhythm; part: Span } {
+  const on = (time: number) => lines.some((b) => Math.abs(Math.max(0, b - lead) - time) < 0.001);
   const [first, last] = [on(part.from), on(part.to)];
   const to = last ? between(SHORTEST, part.to + by, seconds) : part.to;
   const from = first ? between(0, part.from + by, to - SHORTEST) : part.from;

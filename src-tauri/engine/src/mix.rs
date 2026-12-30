@@ -7,17 +7,30 @@ use std::{f64::consts::FRAC_PI_2, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{analyse::Beats, dsp, song::Song, Frame, SAMPLE_RATE};
+use crate::{analyse::Beats, dsp, ears::sings, song::Song, Frame, SAMPLE_RATE};
 
 const RATE: f64 = SAMPLE_RATE as f64;
 /// Everything below this is bass, which only one song plays at a time.
 const BASS_HZ: f64 = 170.0;
-/// Beats B takes to drift back to its own speed after the mix.
+/// Beats B usually takes to drift back to its own speed after the mix.
 const EASE_BEATS: usize = 16;
 /// The join starts a moment early so the first drum hit isn't clipped.
 const LEAD: f64 = 0.04;
 /// Length of the crossfade from the stretched B to the original B.
 const REJOIN: f64 = 0.06;
+
+/// How one song goes into the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Style {
+    /// Beat matched where it can be.
+    #[default]
+    Auto,
+    /// An ordinary crossfade, with both songs at their own speeds.
+    Plain,
+    /// One stops and the next starts. A mix the user has given a length is a crossfade.
+    BackToBack,
+}
 
 /// What to do when the tempos are too far apart to beat match.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,7 +44,23 @@ pub enum BigGap {
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Options {
+    pub style: Style,
     pub mix_beats: usize,
+    /// How long an ordinary fade lasts, in seconds, if the user has chosen.
+    pub fade: Option<f64>,
+    /// Beats B takes to drift back to its own speed after the mix.
+    pub ease_beats: usize,
+    /// Play all of both files, with any silence at their ends.
+    pub whole: bool,
+    /// Where the user has marked A to go out and B to come in, each in its own time.
+    pub out_at: Option<f64>,
+    pub in_at: Option<f64>,
+    /// The mix starts by this time in A, even if there's a lot of it left.
+    pub leave_by: Option<f64>,
+    /// Keep the two songs' singing apart, where it's known.
+    pub part_voices: bool,
+    /// A shorter mix will do, if that keeps them apart.
+    pub may_shorten: bool,
     /// Largest speed change allowed for B, in percent.
     pub max_change: f64,
     pub big_gap: BigGap,
@@ -54,7 +83,16 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            style: Style::Auto,
             mix_beats: 16,
+            fade: None,
+            ease_beats: EASE_BEATS,
+            whole: false,
+            out_at: None,
+            in_at: None,
+            leave_by: None,
+            part_voices: false,
+            may_shorten: false,
             max_change: 8.0,
             big_gap: BigGap::EchoOut,
             nudge_ms: 0.0,
@@ -65,6 +103,18 @@ impl Default for Options {
             start: None,
             length: None,
         }
+    }
+}
+
+impl Options {
+    /// Where A is over, if it isn't left before then.
+    fn ends(&self, a: &Song) -> f64 {
+        if self.whole { a.seconds() } else { a.ends }
+    }
+
+    /// Where B comes in, if there's no bar to wait for.
+    fn starts(&self, b: &Song) -> f64 {
+        self.in_at.unwrap_or(if self.whole { 0.0 } else { b.starts })
     }
 }
 
@@ -205,6 +255,14 @@ fn mix_into(out: &mut [Frame], at: usize, audio: &[Frame], gain: impl Fn(usize) 
 }
 
 pub fn mix(a: Arc<Song>, b: Arc<Song>, options: &Options) -> Timeline {
+    // A mark that has gone by is no use any more.
+    let start = options.start.or(options.out_at.filter(|t| *t >= options.not_before));
+    let options = &Options { start, ..*options };
+    match options.style {
+        Style::Auto => {}
+        Style::BackToBack if options.length.is_none() => return back_to_back(a, b, options),
+        Style::Plain | Style::BackToBack => return fade_without_beats(a, b, options),
+    }
     let beats_a = a.beats.as_ref().map(|x| x.adjusted(0.0, options.bar_shift_a));
     let beats_b = b.beats.as_ref().map(|x| x.adjusted(options.nudge_ms, options.bar_shift_b));
     let (Some(beats_a), Some(beats_b)) = (beats_a, beats_b) else {
@@ -218,25 +276,27 @@ pub fn mix(a: Arc<Song>, b: Arc<Song>, options: &Options) -> Timeline {
     let Some((start_a, count)) = choose_out_point(&a, &beats_a, count, options) else {
         return fade_without_beats(a, b, options);
     };
-    let start_b = find_in_point(&b, &beats_b, count);
-    let bpm_a = beats_a.bpm_over(start_a, count);
-    let bpm_b = beats_b.bpm_over(start_b, count);
-
-    // Half and double time also line up: 64 against 128 is a match, two beats to one.
-    let step = [1.0, 0.5, 2.0]
-        .into_iter()
-        .min_by(|x, y| {
-            let far = |s: f64| (bpm_a * s / bpm_b).ln().abs();
-            far(*x).total_cmp(&far(*y))
-        })
-        .unwrap_or(1.0);
-    let change = (bpm_a * step / bpm_b - 1.0) * 100.0;
-    let plan = Plan { beats_a, beats_b, start_a, start_b, bpm_a, bpm_b, change };
-
-    let b_has_room = plan.start_b as f64 + step * (count + EASE_BEATS) as f64 + 8.0
-        < plan.beats_b.times.len() as f64;
-    if change.abs() <= options.max_change && b_has_room {
-        beat_match(a, b, &plan, count, step)
+    let start_b = find_in_point(&beats_b, count, options.starts(&b), options.in_at.is_some());
+    if options.whole && !beats_reach_the_ends(&a, &beats_a, &beats_b, start_b, options) {
+        return fade_without_beats(a, b, options);
+    }
+    let (mut plan, mut step) = plan(beats_a, beats_b, start_a, start_b, count);
+    let mut count = count;
+    let matches = |plan: &Plan, count: usize, step: f64| {
+        let room = plan.start_b as f64 + step * (count + options.ease_beats.min(EASE_BEATS)) as f64 + 8.0;
+        plan.change.abs() <= options.max_change && room < plan.beats_b.times.len() as f64
+    };
+    if options.part_voices && options.length.is_none() && matches(&plan, count, step) {
+        let (start_a, start_b, shorter) = keep_voices_apart(&a, &b, &plan, count, step, options);
+        let (other, its_step) = self::plan(plan.beats_a.clone(), plan.beats_b.clone(), start_a, start_b, shorter);
+        if matches(&other, shorter, its_step) {
+            (plan, step, count) = (other, its_step, shorter);
+        }
+    }
+    if matches(&plan, count, step) {
+        // A long glide is cut short when there isn't enough of B for it.
+        let left = (plan.beats_b.times.len() - 8 - plan.start_b) as f64 / step - count as f64;
+        beat_match(a, b, &plan, count, step, options.ease_beats.min(left as usize))
     } else if let Some(length) = options.length {
         let (from, b_from) = (plan.beats_a.times[plan.start_a], plan.beats_b.times[plan.start_b]);
         let length = fitting(&a, &b, from, length);
@@ -253,17 +313,131 @@ pub fn mix(a: Arc<Song>, b: Arc<Song>, options: &Options) -> Timeline {
     }
 }
 
-/// An ordinary crossfade, for when there are no beats to match.
+/// Works out how the two would go together from these beats, and how many beats of B go by for each one of A.
+fn plan(beats_a: Beats, beats_b: Beats, start_a: usize, start_b: usize, count: usize) -> (Plan, f64) {
+    let bpm_a = beats_a.bpm_over(start_a, count);
+    let bpm_b = beats_b.bpm_over(start_b, count);
+    // Half and double time also line up: 64 against 128 is a match, two beats to one.
+    let step = [1.0, 0.5, 2.0]
+        .into_iter()
+        .min_by(|x, y| {
+            let far = |s: f64| (bpm_a * s / bpm_b).ln().abs();
+            far(*x).total_cmp(&far(*y))
+        })
+        .unwrap_or(1.0);
+    let change = (bpm_a * step / bpm_b - 1.0) * 100.0;
+    (Plan { beats_a, beats_b, start_a, start_b, bpm_a, bpm_b, change }, step)
+}
+
+/// Whether a beat match can play all of both files: A's beat goes on to its end, and B's is there from its start.
+/// An end that the user has chosen for themselves doesn't count.
+fn beats_reach_the_ends(a: &Song, beats_a: &Beats, beats_b: &Beats, start_b: usize, options: &Options) -> bool {
+    const NEAR: f64 = 1.0;
+    let left_early = options.soon || options.start.is_some() || options.leave_by.is_some_and(|t| t < a.ends - 20.0);
+    let a_does = left_early || beats_a.times.last().is_some_and(|t| a.seconds() - t < NEAR);
+    a_does && (options.in_at.is_some() || beats_b.times[start_b] < NEAR)
+}
+
+/// Looks for a place near the usual one where the two don't sing at the same time, as `(start_a, start_b, count)`.
+/// Going further from the usual place has to be worth it.
+fn keep_voices_apart(a: &Song, b: &Song, plan: &Plan, count: usize, step: f64, options: &Options) -> (usize, usize, usize) {
+    let usual = (plan.start_a, plan.start_b, count);
+    let (Some(sung_a), Some(sung_b)) = (&a.voices, &b.voices) else { return usual };
+    let (beats_a, beats_b) = (&plan.beats_a, &plan.beats_b);
+    let can_move_a = options.start.is_none() && !options.soon;
+    let can_move_b = options.in_at.is_none() && !options.whole;
+    let mut best = (f64::MAX, usual);
+    for shorter in 0..if options.may_shorten { 3 } else { 1 } {
+        let n = count >> shorter;
+        if n < 4 || n % 4 != 0 {
+            continue;
+        }
+        for back in 0..if can_move_a { 7 } else { 1 } {
+            // A shorter mix still ends where the usual one would have.
+            let last = if can_move_a { plan.start_a + count - n } else { plan.start_a };
+            let Some(from_a) = last.checked_sub(back * 16) else { break };
+            for on in 0..if can_move_b { 5 } else { 1 } {
+                let from_b = plan.start_b + on * 16;
+                let choice = (from_a, from_b, n);
+                let steady = |beats: &Beats, i: usize| i + n < beats.times.len() && beats.is_bar[i] && beats.is_steady(i, n);
+                let fits = beats_a.times[from_a] >= options.not_before && steady(beats_a, from_a) && steady(beats_b, from_b);
+                if choice != usual && !fits {
+                    continue;
+                }
+                let both = (0..n).filter(|i| sings(sung_a, beats_a.at((from_a + i) as f64)) && sings(sung_b, beats_b.at(from_b as f64 + *i as f64 * step))).count();
+                let cost = both as f64 * 60.0 / plan.bpm_a + 0.5 * shorter as f64 + 0.4 * (back + on) as f64;
+                if cost < best.0 {
+                    best = (cost, choice);
+                }
+            }
+        }
+    }
+    best.1
+}
+
+/// An ordinary crossfade, for when there are no beats to match, or it's what the user likes.
 fn fade_without_beats(a: Arc<Song>, b: Arc<Song>, options: &Options) -> Timeline {
-    let length = options.length.unwrap_or(FADE);
+    let wanted = options.length.or(options.fade);
+    let length = wanted.unwrap_or(FADE);
+    let b_from = options.starts(&b);
     let from = match options.start {
         _ if options.soon => options.not_before,
         Some(start) => start.min(a.seconds() - 1.0).max(options.not_before),
-        None => (a.ends - length).max(options.not_before),
+        None => {
+            let usual = (options.ends(&a) - length).min(options.leave_by.unwrap_or(f64::MAX));
+            let usual = if options.part_voices { before_the_singing(&a, &b, usual, b_from, length, options) } else { usual };
+            usual.max(options.not_before)
+        }
     };
-    let length = options.length.map_or(FADE, |length| fitting(&a, &b, from, length));
-    let b_from = b.starts;
+    let length = wanted.map_or(FADE, |length| fitting(&a, &b, from, length));
     fade(a, b, None, from, b_from, length)
+}
+
+/// Starts a fade up to 20 seconds sooner, if that keeps the singing apart.
+fn before_the_singing(a: &Song, b: &Song, usual: f64, b_from: f64, length: f64, options: &Options) -> f64 {
+    let (Some(sung_a), Some(sung_b)) = (&a.voices, &b.voices) else { return usual };
+    let cost = |back: usize| {
+        let from = usual - back as f64;
+        let both = (0..(length * 4.0) as usize).map(|i| i as f64 / 4.0).filter(|t| sings(sung_a, from + t) && sings(sung_b, b_from + t)).count();
+        both as f64 / 4.0 + 0.05 * back as f64
+    };
+    let back = (0..=20).filter(|back| *back == 0 || usual - *back as f64 >= options.not_before).min_by(|x, y| cost(*x).total_cmp(&cost(*y)));
+    usual - back.unwrap_or(0) as f64
+}
+
+/// A stops, and B starts straight after it.
+fn back_to_back(a: Arc<Song>, b: Arc<Song>, options: &Options) -> Timeline {
+    let ends = options.ends(&a);
+    // Leaving part way through sounds best at the start of a bar.
+    let next_bar = |t: f64| {
+        let beats = a.beats.as_ref();
+        beats.and_then(|x| (0..x.times.len()).find(|i| x.is_bar[*i] && x.times[*i] >= t).map(|i| x.times[i])).unwrap_or(t)
+    };
+    let from = match (options.start, options.leave_by) {
+        _ if options.soon => next_bar(options.not_before),
+        (Some(start), _) => start,
+        (None, Some(by)) if by < ends => next_bar(by.max(options.not_before)),
+        _ => ends,
+    };
+    let from = from.min(ends).max(options.not_before).min(a.seconds());
+    let edge = frames(0.01);
+    let (a_until, b_begin) = (frames(from).min(a.frames.len()), frames(options.starts(&b) - 0.02));
+    let mut join = vec![[0.0f32; 2]; 2 * edge];
+    mix_into(&mut join, 0, &slice(&a, a_until as i64, edge), |i| 1.0 - i as f32 / edge as f32);
+    mix_into(&mut join, edge, &slice(&b, b_begin as i64, edge), |i| i as f32 / edge as f32);
+    let (at, end) = (a_until as f64 / RATE, (a_until + join.len()) as f64 / RATE);
+    let summary = Summary {
+        kind: Kind::Cut,
+        bpm_a: a.beats.as_ref().map(|x| x.bpm),
+        bpm_b: b.beats.as_ref().map(|x| x.bpm),
+        change: None,
+        mix_start: at,
+        mix_end: end,
+        settled: end,
+        total: 0.0,
+        b_start: b_begin as f64 / RATE,
+    };
+    Timeline::new(a, b, a_until, join, b_begin + edge, summary)
 }
 
 /// As much of a fade's length as there's room for in both songs.
@@ -272,8 +446,9 @@ fn fitting(a: &Song, b: &Song, from: f64, length: f64) -> f64 {
 }
 
 /// Leaves A at once, with a fade just long enough to sound deliberate.
-pub fn skip(a: Arc<Song>, b: Arc<Song>, from: f64) -> Timeline {
-    let b_from = b.starts;
+/// B comes in at `b_from`, or where it's really playing from.
+pub fn skip(a: Arc<Song>, b: Arc<Song>, from: f64, b_from: Option<f64>) -> Timeline {
+    let b_from = b_from.unwrap_or(b.starts);
     fade(a, b, None, from, b_from, 0.4)
 }
 
@@ -307,19 +482,21 @@ impl Plan {
 /// Where the join starts in A, and how many beats it can last there. `None` when A has
 /// too little left for even one bar.
 fn choose_out_point(song: &Song, beats: &Beats, count: usize, options: &Options) -> Option<(usize, usize)> {
-    if let (Some(start), false) = (options.start, options.soon) {
-        let end = beats.times.partition_point(|t| *t <= song.ends + 0.1).max(1) - 1;
+    let ends = options.ends(song);
+    let end = beats.times.partition_point(|t| *t <= ends + 0.1).max(1) - 1;
+    let usual = find_out_point(song, beats, end, count);
+    let too_long = |by: &f64| beats.times[usual] > *by;
+    let start = options.start.or(options.leave_by.filter(too_long).map(|by| by.max(options.not_before)));
+    if let (Some(start), false) = (start, options.soon) {
         let far = |i: &usize| (beats.times[*i] - start).abs();
         let start = (0..end)
             .filter(|i| beats.is_bar[*i] && beats.times[*i] >= options.not_before && i + 4 <= end)
             .min_by(|x, y| far(x).total_cmp(&far(y)))?;
         return Some((start, count.min((end - start) / 4 * 4)));
     }
-    let usual = find_out_point(song, beats, count);
     if !options.soon && beats.times[usual] >= options.not_before {
         return Some((usual, count));
     }
-    let end = beats.times.partition_point(|t| *t <= song.ends + 0.1).max(1) - 1;
     let ahead = beats.times.partition_point(|t| *t < options.not_before);
     let bars: Vec<usize> = (ahead..end).filter(|i| beats.is_bar[*i]).take(4).collect();
     let good = bars.iter().find(|i| **i + count <= end && beats.is_steady(**i, count));
@@ -331,8 +508,7 @@ fn choose_out_point(song: &Song, beats: &Beats, count: usize, options: &Options)
 
 /// The latest bar in A that leaves room for the whole mix before the song winds down,
 /// keeping to groups of four bars, since that's how most music is built.
-fn find_out_point(song: &Song, beats: &Beats, count: usize) -> usize {
-    let end = beats.times.partition_point(|t| *t <= song.ends + 0.1).max(1) - 1;
+fn find_out_point(song: &Song, beats: &Beats, end: usize, count: usize) -> usize {
     let latest = end.saturating_sub(count);
     let bars: Vec<usize> = (0..beats.times.len()).filter(|i| beats.is_bar[*i]).collect();
     let fits = bars.partition_point(|i| *i <= latest);
@@ -346,11 +522,16 @@ fn find_out_point(song: &Song, beats: &Beats, count: usize) -> usize {
     choices.find(|i| beats.is_steady(*i, count)).unwrap_or(first_choice)
 }
 
-/// The first bar in B once the song has properly started and its beat has settled.
-fn find_in_point(song: &Song, beats: &Beats, count: usize) -> usize {
+/// The first bar in B once the song has properly started and its beat has settled, or the
+/// nearest one to where the user `marked`.
+fn find_in_point(beats: &Beats, count: usize, starts: f64, marked: bool) -> usize {
+    if marked {
+        let far = |i: &usize| (beats.times[*i] - starts).abs();
+        return (0..beats.times.len()).filter(|i| beats.is_bar[*i]).min_by(|x, y| far(x).total_cmp(&far(y))).unwrap_or(0);
+    }
     let bars = || {
         (0..beats.times.len() / 2)
-            .filter(|i| beats.is_bar[*i] && beats.times[*i] >= (song.starts - 0.1).max(0.0))
+            .filter(|i| beats.is_bar[*i] && beats.times[*i] >= (starts - 0.1).max(0.0))
     };
     let first = bars().next().unwrap_or(0);
     // Don't skip more than about half a minute of the song to find a steady part.
@@ -375,7 +556,7 @@ fn stretch(song: &Song, map: &TimeMap, len: usize) -> Vec<Frame> {
 }
 
 /// B's side of a beat match: its audio, and where the untouched song takes over.
-fn matched_b(b: &Song, plan: &Plan, count: usize, step: f64, origin: f64) -> (Vec<Frame>, usize, f64) {
+fn matched_b(b: &Song, plan: &Plan, count: usize, step: f64, ease_beats: usize, origin: f64) -> (Vec<Frame>, usize, f64) {
     // While both play, every beat of B lands on a beat of A.
     let mut points: Vec<(f64, f64)> = (0..=count)
         .map(|i| {
@@ -386,7 +567,7 @@ fn matched_b(b: &Song, plan: &Plan, count: usize, step: f64, origin: f64) -> (Ve
     // Then B eases back to its own speed.
     let (from, to) = (points[count - 1], points[count]);
     let speed = (to.1 - from.1) / (to.0 - from.0);
-    let ease = EASE_BEATS as f64 * (to.0 - from.0);
+    let ease = ease_beats.max(1) as f64 * (to.0 - from.0);
     let steps = 200;
     let (mut out, mut src) = to;
     for i in 0..steps {
@@ -417,7 +598,7 @@ fn matched_b(b: &Song, plan: &Plan, count: usize, step: f64, origin: f64) -> (Ve
     (audio, original as usize + fade, settled)
 }
 
-fn beat_match(a: Arc<Song>, b: Arc<Song>, plan: &Plan, count: usize, step: f64) -> Timeline {
+fn beat_match(a: Arc<Song>, b: Arc<Song>, plan: &Plan, count: usize, step: f64, ease_beats: usize) -> Timeline {
     let time_a = |i: usize| plan.beats_a.at((plan.start_a + i) as f64);
     let begin = time_a(0);
     let a_until = frames(begin - LEAD);
@@ -426,7 +607,7 @@ fn beat_match(a: Arc<Song>, b: Arc<Song>, plan: &Plan, count: usize, step: f64) 
     let swap = time_a(count / 2) - origin;
     let swap_length = (time_a(1) - time_a(0)) / 2.0;
 
-    let (song_b, b_from, settled) = matched_b(&b, plan, count, step, origin);
+    let (song_b, b_from, settled) = matched_b(&b, plan, count, step, ease_beats, origin);
     let mut join = vec![[0.0f32; 2]; song_b.len()];
 
     // Split each song into bass and the rest. The margin lets the filter settle.

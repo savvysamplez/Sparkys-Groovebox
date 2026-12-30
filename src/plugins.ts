@@ -12,6 +12,10 @@ const TYPES: Record<string, string[]> = {
   "Modulation": ["modulation", "chorus", "flanger", "phaser", "tremolo"],
   "Pitch": ["pitch shift", "pitch-shifter", "pitch-correction"],
   "Mastering": ["mastering", "restoration"],
+  "Synths": ["synth", "synthesizer"],
+  "Samplers": ["sampler"],
+  "Drums": ["drum"],
+  "Pianos": ["piano"],
   "Tools": ["tools", "utility", "analyzer"],
 };
 const OTHER = "Other";
@@ -22,7 +26,7 @@ export function typeOf({ kinds }: Pick<FoundEffect, "kinds">): string {
     const type = Object.keys(TYPES).find((type) => TYPES[type].includes(kind.toLowerCase()));
     if (type) return type;
   }
-  return OTHER;
+  return kinds.some((kind) => kind.toLowerCase() === "instrument") ? "Synths" : OTHER;
 }
 export const makerOf = ({ vendor }: Pick<FoundEffect, "vendor">) => vendor || OTHER;
 

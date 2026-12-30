@@ -1,6 +1,7 @@
 // Stops Windows opening a console window behind the app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod fingers;
 mod media;
 mod outside;
 
@@ -28,14 +29,17 @@ use groovebox_player::{
     dj::{self, Ask, Desk, Now},
     files,
     finder::{Finder, State as Finding},
+    inserts::{self, Knobs, Setting, Shown, Shows, Wanted},
     library::{Added, Library, List, SongRow, Swap},
+    moves::Moves,
     sampler::{Pads, Rhythm, Sampler, Samples, Taken, PADS},
     rack::{self, Rack, Turn},
     sound,
-    studio::{self, Plan, Studio},
+    studio::{self, Finish, Plan, Studio},
     visuals::{self, Made},
     News, Tell,
 };
+use fingers::Fingers;
 use media::MediaKeys;
 use outside::{Outside, Playing};
 use serde::{Deserialize, Serialize};
@@ -49,6 +53,7 @@ struct App {
     my_visuals: PathBuf,
     /// Where the user's own themes are saved.
     my_themes: PathBuf,
+    my_racks: PathBuf,
     library: Arc<Library>,
     desk: Desk,
     finder: Finder,
@@ -58,6 +63,13 @@ struct App {
     sampler: Sampler,
     studio: Studio,
     keys: Arc<Mutex<Option<MediaKeys>>>,
+    /// For playing notes while a plugin's window is in front.
+    fingers: Fingers,
+    /// How the sound comes out.
+    output: Arc<Mutex<sound::Output>>,
+    /// When closing was last asked about, and whether to go ahead without asking.
+    asked: Mutex<Option<Instant>>,
+    sure: AtomicBool,
     /// The site that's open in the online window.
     site: Mutex<String>,
     /// Whether the visual creator is filling the player's window.
@@ -98,13 +110,20 @@ struct Putting {
 
 /// The areas that can have a window of their own, with what to call it, how big it is at first, and
 /// the smallest it can be. Each has `pops` in `layouts.ts`, and is in `capabilities/areas.json`.
-const AREAS: [(&str, &str, (f64, f64), (f64, f64)); 5] = [
+const AREAS: [(&str, &str, (f64, f64), (f64, f64)); 9] = [
     ("sampler", "Sampler", (1180.0, 860.0), (900.0, 520.0)),
     ("studio", "Studio", (1180.0, 760.0), (900.0, 480.0)),
+    ("mixer", "Mixer", (1180.0, 420.0), (420.0, 300.0)),
+    ("transport", "Transport", (760.0, 64.0), (420.0, 56.0)),
+    ("master", "Master", (260.0, 420.0), (200.0, 300.0)),
+    ("inserts", "Rack", (980.0, 360.0), (280.0, 240.0)),
     ("bands", "Equaliser", (1000.0, 480.0), (640.0, 360.0)),
     ("effects", "Effects", (1000.0, 720.0), (700.0, 440.0)),
     ("queue", "Queue", (440.0, 760.0), (320.0, 460.0)),
 ];
+
+/// The studio's panels, which can't do anything without it.
+const PANELS: [&str; 4] = ["mixer", "transport", "master", "inserts"];
 
 fn is_area(label: &str) -> bool {
     AREAS.iter().any(|(area, ..)| *area == label)
@@ -128,9 +147,10 @@ impl Default for Sound {
 }
 
 impl Sound {
-    fn apply(&self, desk: &Desk) {
+    /// `most` is what the top of the slider gives, from 0 to 1.
+    fn apply(&self, desk: &Desk, most: f32) {
         // The ear hears loudness in steps, so this makes the slider feel even.
-        let volume = if self.muted { 0.0 } else { self.volume.clamp(0.0, 1.0).powi(2) };
+        let volume = if self.muted { 0.0 } else { (self.volume.clamp(0.0, 1.0) * most.clamp(0.0, 1.0)).powi(2) };
         desk.controls.set_volume(volume);
         desk.controls.set_eq(&self.eq, self.many.then_some(&self.bands));
     }
@@ -191,6 +211,7 @@ fn add_songs(app: State<App>, handle: AppHandle, paths: Vec<PathBuf>) -> Reply<A
 #[tauri::command(async)]
 fn remove_songs(app: State<App>, handle: AppHandle, songs: Vec<i64>) -> Reply<()> {
     plain_words(app.library.remove(&songs))?;
+    app.finder.forget(&songs);
     app.desk.ask(Ask::Removed(songs));
     let _ = handle.emit("library", ());
     Ok(())
@@ -207,6 +228,7 @@ fn copies(app: State<App>, songs: Vec<i64>) -> Reply<Vec<Vec<Copy>>> {
 fn remove_copies(app: State<App>, handle: AppHandle, swaps: Vec<Swap>) -> Reply<usize> {
     let gone = plain_words(app.library.remove_copies(&swaps))?;
     let count = gone.len();
+    app.finder.forget(&gone);
     app.desk.ask(Ask::Removed(gone));
     let _ = handle.emit("library", ());
     Ok(count)
@@ -256,6 +278,15 @@ fn change_list(app: State<App>, handle: AppHandle, change: ListChange) -> Reply<
 fn fix_beat(app: State<App>, handle: AppHandle, song: i64, nudge: f64, bar_shift: usize) -> Reply<()> {
     plain_words(app.library.fix_beat(song, nudge, bar_shift))?;
     app.desk.ask(Ask::Refresh(song));
+    let _ = handle.emit("songs", plain_words(app.library.some_songs(&[song]))?);
+    Ok(())
+}
+
+/// Marks where a song comes in and goes out when it's mixed.
+#[tauri::command(async)]
+fn mark_mix(app: State<App>, handle: AppHandle, song: i64, comes_in: Option<f64>, goes_out: Option<f64>) -> Reply<()> {
+    plain_words(app.library.set_mix_points(song, comes_in, goes_out))?;
+    app.desk.ask(Ask::Marked(song));
     let _ = handle.emit("songs", plain_words(app.library.some_songs(&[song]))?);
     Ok(())
 }
@@ -551,16 +582,39 @@ fn open_visuals(handle: AppHandle, app: State<App>, spread: bool) -> Reply<()> {
     Ok(())
 }
 
-/// Gives an area a window of its own, or brings that forward.
+/// Gives an area a window of its own, or brings that forward. With `front` it stays in front of the main one,
+/// and is minimised along with it.
 #[tauri::command(async)]
-fn open_area(handle: AppHandle, app: State<App>, area: String, spread: bool) -> Reply<()> {
+fn open_area(handle: AppHandle, app: State<App>, area: String, spread: bool, front: bool) -> Reply<()> {
     plain_words((|| {
         let (label, name, size, smallest) = *AREAS.iter().find(|(a, ..)| *a == area).context("That can't have a window of its own")?;
         let put = if spread { Put::Spread } else { Put::AsLeft };
-        open_window(&handle, &app, label, size, smallest, WebviewUrl::default(), put, |w| w.title(site_title(name)))
+        let owner = if front { handle.get_webview_window("main") } else { None };
+        let new = handle.get_webview_window(label).is_none();
+        open_window(&handle, &app, label, size, smallest, WebviewUrl::default(), put, |w| in_front_of(w.title(site_title(name)), owner))?;
+        if label == "studio" && new {
+            let with: serde_json::Value = app.library.setting("studioPanels");
+            for (label, name, size, smallest) in AREAS.iter().filter(|(a, ..)| PANELS.contains(a) && with.as_array().is_some_and(|w| w.iter().any(|p| p == a))) {
+                open_window(&handle, &app, label, *size, *smallest, WebviewUrl::default(), Put::AsLeft, |w| w.title(site_title(name)))?;
+            }
+        }
+        Ok(())
     })())?;
     tell_open(&handle, None);
     Ok(())
+}
+
+#[cfg(windows)]
+fn in_front_of<'a>(window: WindowBuilder<'a>, owner: Option<WebviewWindow>) -> WindowBuilder<'a> {
+    match owner.and_then(|owner| owner.hwnd().ok()) {
+        Some(owner) => window.owner_raw(owner),
+        None => window,
+    }
+}
+
+#[cfg(not(windows))]
+fn in_front_of<'a>(window: WindowBuilder<'a>, _: Option<WebviewWindow>) -> WindowBuilder<'a> {
+    window
 }
 
 fn open_areas(handle: &AppHandle) -> Vec<String> {
@@ -668,7 +722,7 @@ fn open_window(
         })
     };
     // The TV it was on may not be plugged in any more.
-    let place = app.library.setting::<Place>(&format!("{label}Place")).filter(|place| on(*place).is_some());
+    let place = app.library.setting::<Place>(&format!("{label}Place")).filter(|place| on(*place).is_some() && app.library.choice("windowPlaces", true));
     let mut filled = put != Put::Back && place.is_some() && app.library.setting::<bool>(&format!("{label}Filled"));
     let mut to = place;
     if put == Put::Spread {
@@ -943,6 +997,50 @@ fn open_my_themes(app: State<App>) -> Reply<()> {
     plain_words(std::fs::create_dir_all(&app.my_themes).map_err(Into::into).and_then(|_| explore(&app.my_themes)))
 }
 
+/// A rack from the studio, with everything its plugins are set to, which can be a lot.
+const RACK: &str = "grooverack";
+const RACK_SIZE: u64 = 64 << 20;
+
+fn is_rack(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(RACK))
+}
+
+/// The racks that the user has saved.
+#[tauri::command(async)]
+fn my_racks(app: State<App>) -> Vec<files::Made> {
+    files::made(&app.my_racks, is_rack)
+}
+
+#[tauri::command(async)]
+fn save_rack(app: State<App>, handle: AppHandle, name: String, text: String, old: Option<PathBuf>) -> Reply<PathBuf> {
+    let saved = plain_words(files::keep(&app.my_racks, "Mine", &name, RACK, text.as_bytes(), old.as_deref().filter(|old| is_rack(old))));
+    let _ = handle.emit("racks", ());
+    saved
+}
+
+#[tauri::command(async)]
+fn open_rack(path: PathBuf) -> Reply<String> {
+    let read = || {
+        anyhow::ensure!(is_rack(&path), "That isn’t a rack");
+        anyhow::ensure!(std::fs::metadata(&path).context("It couldn’t be opened")?.len() < RACK_SIZE, "It’s too big to be a rack");
+        std::fs::read_to_string(&path).context("It couldn’t be opened")
+    };
+    plain_words(read())
+}
+
+#[tauri::command(async)]
+fn delete_rack(app: State<App>, handle: AppHandle, path: PathBuf) -> Reply<()> {
+    let gone = plain_words(if is_rack(&path) { files::delete(&app.my_racks, &path) } else { Err(anyhow::anyhow!("That isn’t a rack")) });
+    let _ = handle.emit("racks", ());
+    gone
+}
+
+/// Shows the My Racks folder in File Explorer.
+#[tauri::command(async)]
+fn open_my_racks(app: State<App>) -> Reply<()> {
+    plain_words(std::fs::create_dir_all(&app.my_racks).map_err(Into::into).and_then(|_| explore(&app.my_racks)))
+}
+
 fn explore(folder: &Path) -> anyhow::Result<()> {
     std::process::Command::new("explorer.exe").arg(folder).spawn().context("The folder couldn't be opened")?;
     Ok(())
@@ -982,6 +1080,30 @@ fn open_sample(app: State<App>, path: PathBuf) -> Reply<Taken> {
     plain_words(app.sampler.open(&path))
 }
 
+/// Opens a copy of a song in the sampler.
+#[tauri::command(async)]
+fn sample_song(app: State<App>, song: i64) -> Reply<Taken> {
+    plain_words(app.library.known(song).and_then(|known| app.sampler.open_song(&known.path)))
+}
+
+/// Shows a song's file in File Explorer.
+#[tauri::command(async)]
+fn show_song(app: State<App>, song: i64) -> Reply<()> {
+    plain_words((|| {
+        let path = app.library.known(song)?.path;
+        anyhow::ensure!(path.exists(), "The file isn't where it was");
+        let mut explorer = std::process::Command::new("explorer.exe");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // It wants the quotes round the path only, which Rust's own would go round all of it.
+            explorer.raw_arg(format!("/select,\"{}\"", path.to_string_lossy().replace('/', "\\")));
+        }
+        explorer.spawn().context("The folder couldn't be opened")?;
+        Ok(())
+    })())
+}
+
 #[tauri::command(async)]
 fn sample_rhythm(app: State<App>, id: u32) -> Reply<Option<Rhythm>> {
     plain_words(app.sampler.rhythm(id))
@@ -997,6 +1119,12 @@ fn sample_outline(app: State<App>, id: u32, from: f64, to: f64, count: usize) ->
 #[tauri::command(async)]
 fn sample_hits(app: State<App>, id: u32, from: f64, to: f64, most: usize) -> Reply<Vec<f64>> {
     plain_words(app.sampler.hits(id, from, to, most))
+}
+
+/// What the user has chosen in Options for cutting, saving and new pads.
+#[tauri::command]
+fn sampler_rules(app: State<App>, rules: groovebox_player::sampler::Rules) {
+    app.sampler.set_rules(rules);
 }
 
 #[tauri::command(async)]
@@ -1138,6 +1266,18 @@ fn studio_place(app: State<App>) -> f64 {
     app.studio.place()
 }
 
+/// How loud each part of the studio's mixer is.
+#[tauri::command]
+fn studio_meters(app: State<App>) -> studio::Meters {
+    app.studio.meters()
+}
+
+/// Puts out the light that says the master was too loud.
+#[tauri::command]
+fn unclip_studio(app: State<App>) {
+    app.studio.unclip();
+}
+
 /// The studio isn't showing any more.
 #[tauri::command]
 fn rest_studio(app: State<App>) {
@@ -1154,6 +1294,12 @@ fn save_groove(app: State<App>, category: String, name: String, text: String, ol
     plain_words(app.studio.save(&category, &name, &text, old.as_deref()))
 }
 
+/// Keeps a copy of what's being made, in case it's wanted later.
+#[tauri::command(async)]
+fn safe_groove(app: State<App>, name: String, when: String, text: String, most: usize) -> Reply<PathBuf> {
+    plain_words(app.studio.keep_safe(&name, &when, &text, most))
+}
+
 #[tauri::command(async)]
 fn open_groove(app: State<App>, path: PathBuf) -> Reply<String> {
     plain_words(app.studio.open(&path))
@@ -1166,16 +1312,20 @@ fn delete_groove(app: State<App>, path: PathBuf) -> Reply<()> {
 
 /// Saves what the studio plays as a song in the library, or as a sample. Gives back where it went.
 #[tauri::command(async)]
-fn finish_groove(app: State<App>, handle: AppHandle, plan: Plan, as_song: bool, category: String, name: String, old: Option<PathBuf>) -> Reply<PathBuf> {
+#[allow(clippy::too_many_arguments)]
+fn finish_groove(app: State<App>, handle: AppHandle, plan: Plan, effects: Vec<Wanted>, as_song: bool, category: String, name: String, old: Option<PathBuf>, how: Finish, list: Option<i64>) -> Reply<PathBuf> {
     plain_words((|| {
         if !as_song {
-            let (sound, beats) = app.studio.finish(&plan)?;
+            let (sound, beats) = app.studio.finish(&plan, &effects, how.ring)?;
             let path = app.sampler.keep(&sound, &beats, plan.looped, &category, &name, old.as_deref())?;
             tell_samples(&handle, &path, old.as_deref());
             return Ok(path);
         }
-        let path = app.studio.save_song(&plan, &category, &name, old.as_deref())?;
-        app.library.add(std::slice::from_ref(&path))?;
+        let path = app.studio.save_song(&plan, &effects, how, &category, &name, old.as_deref())?;
+        let added = app.library.add(std::slice::from_ref(&path))?;
+        if let Some(list) = list.filter(|id| app.library.lists().is_ok_and(|all| all.iter().any(|l| l.id == *id))) {
+            app.library.add_to_list(list, &added.songs)?;
+        }
         if old.is_some_and(|old| old != path) {
             app.library.rescan()?; // it has moved
         }
@@ -1183,6 +1333,73 @@ fn finish_groove(app: State<App>, handle: AppHandle, plan: Plan, as_song: bool, 
         let _ = handle.emit("library", ());
         Ok(path)
     })())
+}
+
+/// The effects that are wanted on the studio's tracks: all of them, each time.
+#[tauri::command(async)]
+fn set_inserts(app: State<App>, wanted: Vec<Wanted>) {
+    app.studio.inserts.set(wanted);
+}
+
+/// What moves the knobs of those. These have to stay in order.
+#[tauri::command]
+fn set_moves(app: State<App>, moves: Vec<Moves>) {
+    app.studio.inserts.set_moves(moves);
+}
+
+/// Opens the own window of a plugin on a track.
+#[tauri::command(async)]
+fn open_insert(app: State<App>, id: u32, key: u32) {
+    app.studio.inserts.open(id, key);
+}
+
+/// The settings of a plugin on a track, or nothing if it isn't open yet.
+#[tauri::command(async)]
+fn insert_knobs(app: State<App>, id: u32, key: u32) -> Option<Knobs> {
+    app.studio.inserts.knobs(id, key)
+}
+
+/// Says where these of its knobs are, and has `insert-knobs` say when any of them turns.
+#[tauri::command(async)]
+fn watch_knobs(app: State<App>, id: u32, key: u32, knobs: Vec<u64>, by: u32) -> Option<Shows> {
+    app.studio.inserts.watch(id, key, knobs, by)
+}
+
+/// Turns one of them. These have to stay in order.
+#[tauri::command]
+fn turn_knob(app: State<App>, id: u32, key: u32, knob: u64, value: f64) {
+    app.studio.inserts.turn(id, key, knob, value);
+}
+
+/// Presses a key on the synths in these places in the studio's racks, or lets go of it if `loud` is 0. These have to
+/// stay in order, so it isn't one that runs beside the others.
+#[tauri::command]
+fn play_note(app: State<App>, ids: Vec<u32>, key: u8, loud: f32) {
+    app.studio.inserts.note(&ids, key, loud);
+}
+
+/// The track that the computer's keys play in this window, or none. The sound device is kept ready for them. Those that
+/// are pressed while a plugin's window is in front come as `finger`.
+#[tauri::command]
+fn play_keys(window: WebviewWindow, app: State<App>, track: Option<u32>) {
+    app.ready(&format!("{} keys", window.label()), track.is_some());
+    app.studio.inserts.live(track);
+    if track.is_none() {
+        return app.fingers.stop();
+    }
+    let (studio, handle) = (app.studio.clone(), window.app_handle().clone());
+    app.fingers.watch(move || studio.inserts.in_front(), move |key, down| _ = handle.emit("finger", (key, down)));
+}
+
+/// What has just been changed in the plugins' windows.
+#[tauri::command(async)]
+fn keep_inserts(app: State<App>) -> Vec<Setting> {
+    app.studio.inserts.keep()
+}
+
+#[tauri::command(async)]
+fn inserts_now(app: State<App>) -> Vec<Shown> {
+    app.studio.inserts.shown()
 }
 
 /// Tells the other windows about something that was changed in this one.
@@ -1198,15 +1415,92 @@ fn set_switches(window: WebviewWindow, app: State<App>, switches: Switches) {
 
 #[tauri::command]
 fn set_sound(window: WebviewWindow, app: State<App>, sound: Sound) -> Reply<()> {
-    sound.apply(&app.desk);
+    sound.apply(&app.desk, loudest(&app.library));
     share(&window, "sound", sound);
     plain_words(app.library.save_setting("sound", &sound))
+}
+
+/// What the top of the volume slider gives, from 0 to 1.
+fn loudest(library: &Library) -> f32 {
+    library.choice("loudest", 1.0)
+}
+
+/// How the user wants the sound to come out.
+fn output(library: &Library) -> sound::Output {
+    let usual = sound::Output::default();
+    sound::Output {
+        speakers: library.setting::<Value>("view")["speakers"]["id"].as_str().map(str::to_string),
+        mono: library.choice("mono", usual.mono),
+        awake: library.choice("awake", String::new()) == "open",
+        screen: library.choice("screenOn", usual.screen),
+        linger: library.choice("linger", usual.linger),
+    }
+}
+
+/// Does what the settings say, for the ones that aren't looked at when they're needed.
+fn obey(handle: &AppHandle, app: &App) {
+    *app.output.lock().unwrap() = output(&app.library);
+    app.library.setting::<Sound>("sound").apply(&app.desk, loudest(&app.library));
+    app.outside.wait_for(app.library.choice("quietFor", 15));
+    if let Some(window) = handle.get_webview_window("main") {
+        let _ = window.set_always_on_top(app.library.choice("inFront", false));
+    }
+}
+
+/// The speakers and headphones that there are to choose from.
+#[tauri::command(async)]
+fn speakers() -> Vec<sound::Speakers> {
+    sound::speakers()
+}
+
+/// The windows that were open when the player was last closed.
+#[tauri::command(async)]
+fn last_windows(app: State<App>) -> Vec<String> {
+    app.library.setting("openWindows")
+}
+
+/// Closes the player, whatever is playing.
+#[tauri::command]
+fn close_anyway(app: State<App>, handle: AppHandle) -> Reply<()> {
+    app.sure.store(true, Relaxed);
+    plain_words(handle.get_webview_window("main").context("It has closed").and_then(|w| w.close().map_err(Into::into)))
+}
+
+/// What a file of settings ends with, and the most it can hold. Only the screen understands what's in it.
+const SETTINGS: &str = "groovesettings";
+const SETTINGS_SIZE: u64 = 2_000_000;
+
+fn settings_file(path: &Path) -> anyhow::Result<&Path> {
+    anyhow::ensure!(path.extension().is_some_and(|e| e.eq_ignore_ascii_case(SETTINGS)), "That isn’t a file of Groovebox settings");
+    Ok(path)
+}
+
+#[tauri::command(async)]
+fn save_settings(path: PathBuf, text: String) -> Reply<()> {
+    plain_words(settings_file(&path).and_then(|path| std::fs::write(path, text).context("The settings couldn’t be saved there")))
+}
+
+#[tauri::command(async)]
+fn open_settings(path: PathBuf) -> Reply<String> {
+    plain_words(settings_file(&path).and_then(|path| {
+        anyhow::ensure!(std::fs::metadata(path).context("It couldn’t be opened")?.len() < SETTINGS_SIZE, "It’s too big to be a file of settings");
+        std::fs::read_to_string(path).context("It couldn’t be opened")
+    }))
+}
+
+#[tauri::command(async)]
+fn open_my_grooves(app: State<App>) -> Reply<()> {
+    plain_words(app.studio.folder().and_then(explore))
 }
 
 /// Changes some of the view, and leaves the rest as other windows may have made it.
 #[tauri::command]
 fn change_view(window: WebviewWindow, app: State<App>, part: serde_json::Map<String, Value>) -> Reply<()> {
     let _viewing = app.viewing.lock().unwrap();
+    let follow = part.contains_key("set") || part.contains_key("speakers");
+    let names = |app: &App| app.library.choice("namesFrom", "tags".to_string());
+    let named = names(&app);
+    let keys = app.library.choice("colKey", false);
     share(&window, "view", &part);
     let mut view: serde_json::Map<String, Value> = app.library.setting("view");
     // These have to be there, even in the first one that's saved.
@@ -1214,7 +1508,25 @@ fn change_view(window: WebviewWindow, app: State<App>, part: serde_json::Map<Str
         view.entry(name).or_insert(Value::Null);
     }
     view.extend(part);
-    plain_words(app.library.save_setting("view", &view))
+    plain_words(app.library.save_setting("view", &view))?;
+    if follow {
+        obey(window.app_handle(), &app);
+        if !keys && app.library.choice("colKey", false) {
+            app.finder.wake();
+        }
+        if names(&app) != named {
+            // It can take a moment with a lot of songs.
+            let handle = window.app_handle().clone();
+            std::thread::spawn(move || {
+                let app = handle.state::<App>();
+                if app.library.name_again().is_ok() {
+                    app.finder.wake();
+                    let _ = handle.emit("library", ());
+                }
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Windows gives resource paths a `\\?\` prefix that some libraries can't open.
@@ -1261,6 +1573,25 @@ fn fit_screen(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     ))
 }
 
+/// Puts the main window where it was when it was closed, if its screen is still there.
+fn put_back(window: &WebviewWindow, library: &Library) -> tauri::Result<()> {
+    let Some((x, y, width, height)) = library.setting::<Place>("mainPlace") else { return Ok(()) };
+    let middle = (x + width as i32 / 2, y + 10);
+    let here = |m: &Monitor| {
+        let (at, size) = (m.position(), m.size());
+        (at.x..at.x + size.width as i32).contains(&middle.0) && (at.y..at.y + size.height as i32).contains(&middle.1)
+    };
+    if !window.available_monitors()?.iter().any(here) {
+        return Ok(());
+    }
+    window.set_position(tauri::PhysicalPosition::new(x, y))?;
+    window.set_size(tauri::PhysicalSize::new(width, height))?;
+    if library.setting::<bool>("mainFilled") {
+        window.maximize()?;
+    }
+    Ok(())
+}
+
 fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     if let Some(window) = app.get_webview_window("main") {
@@ -1268,6 +1599,15 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     let data = plain(&app.path().app_local_data_dir()?);
     let library = Arc::new(open_library(&data)?);
+    if library.choice("mainPlace", false) {
+        if let Some(window) = app.get_webview_window("main") {
+            put_back(&window, &library)?;
+        }
+    }
+    if !library.choice("staySigned", true) {
+        // Nothing has it open yet. If it can't all go now, the rest goes next time.
+        let _ = std::fs::remove_dir_all(online_folder(&handle)?);
+    }
     let models = plain(&app.path().resolve("models", BaseDirectory::Resource)?);
     let (deck, controls, commands, returned) = deck();
 
@@ -1283,9 +1623,21 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     };
     let cable = {
         let (changes, notices) = (handle.clone(), handle.clone());
+        let mut choice: cable::Choice = library.setting("cable");
+        let on = match library.choice("cableOpens", String::new()).as_str() {
+            "on" => true,
+            "off" => false,
+            _ => choice.on,
+        };
+        if on != choice.on {
+            choice.on = on;
+            choice.used |= on;
+            // Saved first, as a later start has to know that it's been used.
+            library.save_setting("cable", &choice)?;
+        }
         Cable::start(
             controls.clone(),
-            library.setting("cable"),
+            choice,
             move |shown| drop(changes.emit("cable", shown)),
             move |text| drop(notices.emit("notice", text)),
         )
@@ -1301,6 +1653,7 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             move |text| drop(notices.emit("notice", text)),
         )
     };
+    let plugins = handle.clone();
     let tell: Tell = {
         let (library, keys, now, outside) = (library.clone(), keys.clone(), now.clone(), outside.clone());
         Arc::new(move |news| {
@@ -1313,6 +1666,8 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                     handle.emit("now", now)
                 }
                 News::Songs(ids) => handle.emit("songs", library.some_songs(&ids).unwrap_or_default()),
+                News::Gone(ids) => handle.emit("gone", ids),
+                News::Short { count, seconds } => handle.emit("short", json!({ "count": count, "seconds": seconds })),
                 News::Library => handle.emit("library", ()),
                 News::Beats { progress, finding } => handle.emit("beats", json!({ "progress": progress, "finding": finding })),
                 News::Notice(text) => handle.emit("notice", text),
@@ -1323,19 +1678,50 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     let desk = dj::start(library.clone(), controls.clone(), commands.clone(), returned, tell.clone());
     *now.lock().unwrap() = Some(desk.now.clone());
-    library.setting::<Sound>("sound").apply(&desk);
+    let mut volume: Sound = library.setting("sound");
+    let opens = library.choice("opensVolume", -1.0);
+    if opens >= 0.0 {
+        (volume.volume, volume.muted) = (opens, false);
+        library.save_setting("sound", &volume)?;
+    }
+    volume.apply(&desk, loudest(&library));
+    let output = Arc::new(Mutex::new(output(&library)));
     let for_sound = desk.clone();
-    sound::start(deck, controls, move |problem| for_sound.ask(Ask::SoundFailed(problem)));
+    sound::start(deck, controls, output.clone(), move |problem| for_sound.ask(Ask::SoundFailed(problem)));
     let sampler = Sampler::start(beside(&data, "My Samples"), models.clone(), library.clone(), desk.clone(), commands.clone());
-    let studio = Studio::new(beside(&data, "My Grooves"), desk.clone(), commands);
+    let studio = Studio::new(beside(&data, "My Grooves"), desk.clone(), commands, move |news| {
+        let _ = match news {
+            inserts::News::Shown(all) => plugins.emit("inserts", all),
+            inserts::News::Set(setting) => plugins.emit("insert-set", setting),
+            inserts::News::Turned(turned) => plugins.emit("insert-knobs", turned),
+            inserts::News::Say(text) => plugins.emit("notice", text),
+        };
+    });
     let finder = Finder::start(library.clone(), desk.clone(), models, tell);
     #[cfg(windows)]
     if let Some(window) = app.get_webview_window("main") {
         // The player is still fine without the keys.
         *keys.lock().unwrap() = MediaKeys::new(window.hwnd()?, desk.clone()).ok();
     }
-    app.manage(App { my_visuals: beside(&data, "My Visuals"), my_themes: beside(&data, "My Themes"), library, desk, finder, outside, cable, rack, sampler, studio, keys, site: Mutex::default(), creating: AtomicBool::new(false), shelf: Mutex::default(), sampling: Mutex::default(), viewing: Mutex::default(), placing: Mutex::default() });
+    app.manage(App { my_visuals: beside(&data, "My Visuals"), my_themes: beside(&data, "My Themes"), my_racks: beside(&data, "My Racks"), library, desk, finder, outside, cable, rack, sampler, studio, keys, fingers: Fingers::default(), output, asked: Mutex::default(), sure: AtomicBool::new(false), site: Mutex::default(), creating: AtomicBool::new(false), shelf: Mutex::default(), sampling: Mutex::default(), viewing: Mutex::default(), placing: Mutex::default() });
+    obey(app.handle(), &app.state::<App>());
     Ok(())
+}
+
+/// Turns the music down over some seconds, and then closes the player. Its window has gone by then.
+fn fade_out(handle: AppHandle, seconds: f64) {
+    std::thread::spawn(move || {
+        let app = handle.state::<App>();
+        let (sound, most) = (app.library.setting::<Sound>("sound"), loudest(&app.library));
+        let steps = (seconds * 50.0) as u32;
+        for step in (0..steps).rev() {
+            sound.apply(&app.desk, most * step as f32 / steps as f32);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        app.desk.ask(Ask::Pause);
+        std::thread::sleep(Duration::from_millis(60));
+        handle.exit(0);
+    });
 }
 
 fn main() -> ExitCode {
@@ -1385,25 +1771,54 @@ fn main() -> ExitCode {
                         let _ = window.emit_to("main", "leave-creator", ());
                         return;
                     }
+                    let app = window.try_state::<App>();
+                    let sure = app.as_ref().is_none_or(|app| app.sure.load(Relaxed));
+                    let playing = app.as_ref().is_some_and(|app| app.desk.now.lock().unwrap().playing);
+                    if let Some(app) = app.as_ref().filter(|_| playing && !sure) {
+                        // Closing it twice in a row always works, in case the question can't be shown.
+                        let last = app.asked.lock().unwrap().replace(Instant::now());
+                        if app.library.choice("closeAsk", false) && last.is_none_or(|last| last.elapsed() > Duration::from_secs(5)) {
+                            api.prevent_close();
+                            let _ = window.emit_to("main", "ask-close", ());
+                            return;
+                        }
+                    }
+                    if let Some(app) = &app {
+                        let _ = app.library.save_setting("openWindows", &open_areas(window.app_handle()));
+                    }
+                    let _ = keep_place(window);
                     // The others can't do anything without the player.
                     for (_, other) in window.webview_windows().iter().filter(|(label, _)| *label != "main") {
                         let _ = other.close();
                     }
+                    let fade: f64 = app.as_ref().map_or(0.0, |app| app.library.choice("closeFade", 0.0));
+                    if playing && fade > 0.0 {
+                        api.prevent_close();
+                        fade_out(window.app_handle().clone(), fade);
+                    }
                 } else {
                     let _ = keep_place(window);
+                    if window.label() == "studio" {
+                        let panels: Vec<WebviewWindow> = PANELS.iter().filter_map(|p| window.get_webview_window(p)).collect();
+                        if let Some(app) = window.try_state::<App>() {
+                            // They come back with it.
+                            let _ = app.library.save_setting("studioPanels", &panels.iter().map(|p| p.label()).collect::<Vec<_>>());
+                        }
+                        panels.iter().for_each(|p| _ = p.close());
+                    }
                     let _ = window.emit_to("main", &format!("{}-closed", window.label()), ());
                 }
                 let _ = window.hide(); // closing takes a moment to tidy up
             }
         })
         .invoke_handler(tauri::generate_handler![
-            everything, add_songs, remove_songs, copies, remove_copies, find_beats, pause_beats, change_list, fix_beat, press, position, set_switches, set_sound,
+            everything, add_songs, remove_songs, copies, remove_copies, find_beats, pause_beats, change_list, fix_beat, mark_mix, press, position, set_switches, set_sound,
             change_view, open_area, shelve, shelved, carry, heard, visuals, forget_visuals, visual, save_visual, open_visuals, open_maths, outside, set_cable, effects, open_online, forget_online,
-            delete_visual, creating, open_my_visuals, open_picture, picture, save_picture, fine_outline, grab, open_sample,
+            delete_visual, creating, open_my_visuals, open_picture, picture, save_picture, fine_outline, grab, open_sample, sample_song, show_song,
             sample_rhythm, sample_outline, listen_to_sample, tune_sample, stop_sample, save_sample, delete_sample,
-            samples, set_pads, press_pad, release_pad, sample_hits, pad_places, sampler_ready, open_my_samples, themes, save_theme, open_theme, delete_theme, open_my_themes,
-            hear_sample, booth, booth_sides, song_picture, studio_last, keep_studio, studio_sound, set_studio, play_studio, studio_place, rest_studio, grooves, save_groove, open_groove,
-            delete_groove, finish_groove
+            samples, set_pads, press_pad, release_pad, sample_hits, sampler_rules, pad_places, sampler_ready, open_my_samples, themes, save_theme, open_theme, delete_theme, open_my_themes, my_racks, save_rack, open_rack, delete_rack, open_my_racks,
+            hear_sample, booth, booth_sides, song_picture, studio_last, keep_studio, studio_sound, set_studio, play_studio, studio_place, studio_meters, unclip_studio, rest_studio, grooves, save_groove, safe_groove, open_groove,
+            delete_groove, finish_groove, set_inserts, set_moves, open_insert, insert_knobs, watch_knobs, turn_knob, play_note, play_keys, keep_inserts, inserts_now, speakers, last_windows, close_anyway, save_settings, open_settings, open_my_grooves
         ])
         .build(tauri::generate_context!())
         .expect("the app window couldn't open")
@@ -1412,6 +1827,7 @@ fn main() -> ExitCode {
                 if let Some(app) = app.try_state::<App>() {
                     app.cable.stop();
                     app.rack.stop();
+                    app.studio.inserts.close();
                     app.desk.ask(Ask::Pause); // saves the place in the song
                     app.finder.stop();
                     std::thread::sleep(std::time::Duration::from_millis(60));

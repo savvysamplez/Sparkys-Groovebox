@@ -2,12 +2,17 @@
 
 Asked for on 28 Dec 2026: "Our mixer decks should have professional features available."
 Research: `docs/codex/2026-12-28-dj-decks-report.md`. Earlier picture: `docs/codex/2026-12-28-dj-view.png`.
-**Stage 1 was agreed and built on 28 Dec 2026. Stages 2 and 3 are a to-do list**, each to be built only if it's
+**Stage 1 was agreed and built on 28 Dec 2026, and hot cues and loops on 30 Dec. The rest of stages 2 and 3 is a
+to-do list**, each to be built only if it's
 found to be needed and the owner says so.
 
 ## How it fits
-- A switch at the top: **Auto mix | DJ**. Auto mix stays as it is, and is what opens first. In DJ the
+- Two tabs above the queue: **Auto mix | DJ** (moved there from the top on 30 Dec 2026, when the owner asked). They're in the **Menu** too. The decks are what opens first (changed 30 Dec 2026, when the owner asked for the first
+  page to look like a DJ workstation), unless Auto mix was on last. Auto mix shows the same decks and mixer, working themselves (30 Dec 2026, when the owner asked), and whatever is playing stays on its deck when DJ takes over. In DJ the
   queue stops choosing, and the turntables, the waveforms and a mixer between them become the controls.
+- Auto mix's settings are all in Options, under **Auto mix** (30 Dec 2026, when the owner asked): the four that were under the
+  queue, and ten more from `docs/codex/2026-12-30-automix-options-report.md`. As they come, everything works as it did before.
+  Keys are only looked for while Shuffle and Matching keys are on, and singing only in the songs about to be mixed.
 - Going back to Auto mix carries on from the louder deck, with no gap.
 - Built as `engine/src/booth.rs` (the sound), `player/src/dj/booth.rs` (loading, and handing over) and
   `src/Booth.tsx` (the screen). Both decks with key lock take about 0.5 ms for each 10 ms of sound.
@@ -17,9 +22,27 @@ found to be needed and the owner says so.
 - Tempo slider with a choice of range, key lock (speed changes, notes don't), and Sync.
 - Mixer: gain, high/mid/low with a kill for each, channel faders, level meters, crossfader (smooth or sharp).
 - Both waveforms one above the other, with the beats lining up.
+- Laid out again on 30 Dec 2026 like a DJ program: big records with a ring for how far through they are, tempo sliders
+  down the side of each, lit Play buttons, large meters, and the time left at each end of the waves. The records and mixer
+  fold away for the sampler, studio and other pages when nothing's playing. Picture, with made-up songs:
+  `docs/2026-12-30-dj-first-page.png`.
+
+## Options for the decks
+
+Built 2026-12-30. What the user chose is kept in `view.set` (only what differs), and `src/settings.ts` has them all.
+`rulesOf` picks out what the engine needs, which goes as `Press::Rules` and then `Act::Rules` (`Rules` in the engine's
+`booth.rs`). The mixer that's sent is worked out by `sent` in `mixer.ts`, so what's on the screen stays as it was set.
+Not built yet: a play button that waits for the next beat, leaving a loop at its end, nudging by turning the record,
+cover pictures, and five for Auto mix. `docs/options-list.md` has every one.
 
 ## To-do list, stage 2: perform
-- Eight hot cues a song, remembered. Loops, beat jump, and quantise (everything lands on the beat).
+- **Built 30 Dec 2026:** eight hot cues a song, remembered in the library (`cues` table). Pressed while the song is playing
+  they're marked on the nearest beat, and while it's stopped exactly where it is. Pressing one that's set goes there. While
+  the song is stopped it plays for as long as it's held. Right-click or Delete clears it.
+- **Built 30 Dec 2026:** loops of a quarter of a beat to 32 beats, starting on the nearest beat, or any length with In and
+  Out. The engine goes back a whole loop at a time, so it keeps time exactly, with a short fade so it doesn't click.
+  Jumping out of a loop leaves it. Sync lets go while a loop is part of a beat, and lines up again afterwards.
+- Beat jump, and a quantise switch (so that hot cues also jump on the beat).
 - Filter on each deck, and effects timed to the beat, starting with echo.
 - Slip and censor. The sampler's pads playable next to the decks.
 - Scratching by dragging the record. Try it early and measure the delay: keep it only if it feels right.

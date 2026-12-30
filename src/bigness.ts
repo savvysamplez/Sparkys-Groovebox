@@ -13,6 +13,10 @@ export const WINDOWS: Record<string, { usual: [number, number]; least: [number, 
   bands: { usual: [1000, 480], least: [640, 360] },
   effects: { usual: [1000, 720], least: [700, 440] },
   queue: { usual: [440, 760], least: [320, 460] },
+  mixer: { usual: [1180, 420], least: [420, 300] },
+  transport: { usual: [760, 64], least: [420, 56] },
+  master: { usual: [260, 420], least: [200, 300] },
+  inserts: { usual: [980, 360], least: [280, 240] },
 };
 
 /** Where 1 is the usual size. `zoom` is how much the user has zoomed this window, on top of the rest. It goes in steps, so things don't creep about as a corner is dragged. */

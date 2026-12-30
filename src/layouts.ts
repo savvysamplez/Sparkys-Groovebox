@@ -1,16 +1,19 @@
 // The areas of the window, and the layouts that are suggested. A new area starts with a line here.
 
 import type { Layout, Sizes } from "./engine";
+import type { PanelArea } from "./desk";
 import { PLANS, type Look } from "./look.ts";
 
-export type Area = "decks" | "booth" | "lists" | "eq" | "turntables" | "songs" | "online" | "sampler" | "studio" | "bands" | "effects" | "options" | "shortcuts" | "queue";
+export type Area = "decks" | "booth" | "lists" | "eq" | "turntables" | "songs" | "online" | "sampler" | "studio" | "bands" | "effects" | "options" | "queue" | PanelArea;
 export type Panel = "left" | "right";
 /** What's showing in the middle. `null` is the songs. */
-export type Page = "online" | "sampler" | "studio" | "bands" | "effects" | "options" | "shortcuts" | null;
+export type Page = "online" | "sampler" | "studio" | "bands" | "effects" | "options" | null;
 
-/** `grows` if it can have the window to itself, and `panel` is the side it's in, which can be folded away.
+/** `apart` if it's always in a window of its own, and never in the main one, which is the DJ's.
+ * `grows` if it can have the window to itself, and `panel` is the side it's in, which can be folded away.
+ * `within` if it's a panel of an area that's a window itself. It's docked in there, or in a window of its own.
  * `pops` if it can have a window of its own, which needs a line in `AREAS` in main.rs and in capabilities/areas.json too. */
-export const AREAS: Record<Area, { grows?: boolean; panel?: Panel; pops?: boolean }> = {
+export const AREAS: Record<Area, { apart?: boolean; within?: Area; grows?: boolean; panel?: Panel; pops?: boolean }> = {
   decks: {},
   /** The DJ decks, in place of the strip at the top. */
   booth: { grows: true },
@@ -19,15 +22,19 @@ export const AREAS: Record<Area, { grows?: boolean; panel?: Panel; pops?: boolea
   turntables: { grows: true },
   songs: { grows: true },
   online: {},
-  sampler: { grows: true, pops: true },
-  studio: { grows: true, pops: true },
+  sampler: { apart: true, pops: true },
+  studio: { apart: true, pops: true },
+  mixer: { apart: true, within: "studio", pops: true },
+  transport: { apart: true, within: "studio", pops: true },
+  /** Only the master, which is in the mixer as well. */
+  master: { apart: true, within: "studio", pops: true },
+  /** The user's own plugins on a track or a group. */
+  inserts: { apart: true, within: "studio", pops: true },
   /** The eighteen-band equaliser. */
   bands: { grows: true, pops: true },
-  /** The user's own plugins. */
-  effects: { grows: true, pops: true },
+  /** The user's own plugins, which open from the mixer. */
+  effects: { apart: true, pops: true },
   options: {},
-  /** Where the keys are chosen. */
-  shortcuts: {},
   queue: { panel: "right", grows: true, pops: true },
 };
 
@@ -65,18 +72,32 @@ export type SavedLayout = { name: string; page: Page; turntables?: boolean; big?
 export const SUGGESTIONS: SavedLayout[] = [
   { name: "Mixing", page: null, turntables: true, folded: ["left"], sizes: { turntables: 340 } },
   { name: "Finding songs", page: null, turntables: false, folded: ["right"], sizes: {} },
-  { name: "Making a groove", page: "studio", turntables: false, folded: ["left", "right"], sizes: {} },
-  { name: "Three screens", page: "studio", big: "studio", turntables: false, sizes: {}, out: ["sampler"], visuals: true },
+  { name: "Making a groove", page: "studio", sizes: {} },
+  { name: "Three screens", page: null, sizes: {}, out: ["sampler", "studio"] },
   { name: "Shaping the sound", page: "bands", turntables: false, folded: ["right"], sizes: {} },
   { name: "Just listening", page: null, turntables: true, big: "turntables", folded: [], sizes: {} },
 ];
 
-/** Each fills the window with the sampler. The waveform goes back to the height that suits it. */
-export const SAMPLERS: SavedLayout[] = PLANS.map(({ plan, name }) => ({ name, page: "sampler", big: "sampler", sizes: { bigWave: undefined }, look: { plan, small: false, shelf: undefined, pad: undefined } }));
+/** Each opens the sampler. The waveform goes back to the height that suits it. */
+export const SAMPLERS: SavedLayout[] = PLANS.map(({ plan, name }) => ({ name, page: "sampler", sizes: { bigWave: undefined }, look: { plan, shelf: undefined, pad: undefined } }));
+
+/** What a layout does to the windows. One that has the sampler or the studio in the main window, as older ones
+ * can, opens that instead. `out` is every area that's to have a window of its own, if it says. */
+export function windowsOf({ page, big, out }: SavedLayout): { page: Page; big: Area | null; out?: Area[]; opens: Area | null } {
+  // Shortcuts had a page of its own once, and a layout may have kept it.
+  const area = Object.hasOwn(AREAS, areaOf(page)) ? areaOf(page) : "songs";
+  const opens = AREAS[area].apart ? area : null;
+  return {
+    page: opens ? null : pageOf(area),
+    big: big && Object.hasOwn(AREAS, big) && !AREAS[big].apart ? big : null,
+    ...(out && { out: [...new Set(opens ? [...out, opens] : out)] }),
+    opens,
+  };
+}
 
 /** How things are now, to be put back later. */
 export const saveAs = (name: string, { page, turntables, big, folded }: Showing, sizes: Sizes, look?: Look, windows?: { out: Area[]; visuals: boolean }): SavedLayout => ({
-  name, page, turntables, ...(big && { big }), folded, sizes, ...((page === "sampler" || windows?.out.includes("sampler")) && look && { look }), ...windows,
+  name, page, turntables, ...(big && { big }), folded, sizes, ...(windows?.out.includes("sampler") && look && { look }), ...windows,
 });
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();

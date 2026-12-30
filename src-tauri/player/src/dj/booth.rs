@@ -3,7 +3,8 @@
 //! closing it lets Auto mix carry on from the louder deck.
 
 use super::*;
-use groovebox_engine::booth::{picture, Act, Mixer, Taken};
+use crate::library::CUES;
+use groovebox_engine::booth::{picture, Act, Mixer, Rules, Taken};
 
 /// How many times a second the picture of a song is worked out.
 pub const PICTURE_RATE: usize = 150;
@@ -18,6 +19,13 @@ pub enum Press {
     /// Plays, or pauses if it's playing.
     Play { side: usize },
     Cue { side: usize, down: bool },
+    /// Goes to a hot cue, or marks this place if it isn't set.
+    Hot { side: usize, slot: usize, down: bool },
+    ClearHot { side: usize, slot: usize },
+    /// With no beats, it leaves the loop.
+    Loop { side: usize, beats: Option<f64> },
+    LoopIn { side: usize },
+    LoopOut { side: usize },
     Seek { side: usize, at: f64 },
     Hold { side: usize, to: Option<f64> },
     Nudge { side: usize, by: f64 },
@@ -25,6 +33,8 @@ pub enum Press {
     Lock { side: usize, on: bool },
     Sync { side: Option<usize> },
     Mix { mixer: Mixer },
+    /// How the user likes the decks to work, which can be said before they're open.
+    Rules { rules: Rules },
 }
 
 /// A song on one of the decks, for the screen.
@@ -37,6 +47,8 @@ pub struct InHand {
     /// When its beats are, and which are the first of a bar.
     pub beats: Vec<f64>,
     pub bars: Vec<bool>,
+    /// The places the user has marked to jump to.
+    pub cues: [Option<f64>; CUES],
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -58,6 +70,9 @@ pub struct SideNow {
     pub synced: bool,
     pub locked: bool,
     pub peak: f32,
+    /// The ends of its loop. With only the first, it isn't going round yet.
+    pub from: Option<f64>,
+    pub to: Option<f64>,
 }
 
 struct Held {
@@ -71,6 +86,8 @@ type Arrival = (usize, i64, Result<Song, String>);
 pub(super) struct Booth {
     sides: [Option<Held>; 2],
     loading: [Option<i64>; 2],
+    /// The user put these there, so they can start by themselves if that's how they like it.
+    eager: [bool; 2],
     mixer: Mixer,
     number: u32,
     /// The sound thread mustn't be the last to let go of a song, so they're held here until it has.
@@ -81,6 +98,8 @@ pub(super) struct Booth {
     stopped: [bool; 2],
     /// The louder deck, and which are playing, the last time the screen was told.
     told: (usize, [bool; 2]),
+    /// Where the song from last time had got to, until it's on its deck.
+    resuming: Option<Place>,
 }
 
 impl Desk {
@@ -88,7 +107,7 @@ impl Desk {
         std::array::from_fn(|i| {
             let s = self.controls.side(i);
             let peak = self.controls.peak(i);
-            SideNow { number: s.number, at: s.at / RATE, cue: s.cue / RATE, rate: s.rate, speed: s.speed, playing: s.playing, synced: s.synced, locked: s.locked, peak }
+            SideNow { number: s.number, at: s.at / RATE, cue: s.cue / RATE, rate: s.rate, speed: s.speed, playing: s.playing, synced: s.synced, locked: s.locked, peak, from: s.from.map(|f| f / RATE), to: s.to.map(|t| t / RATE) }
         })
     }
 
@@ -167,7 +186,32 @@ impl Dj {
         }
     }
 
+    fn on_side(&self, side: usize) -> Option<&Held> {
+        self.booth.as_ref()?.sides[side].as_ref()
+    }
+
+    fn press_hot(&mut self, side: usize, slot: usize, down: bool) {
+        if !down {
+            return self.act(Act::Hot { side, to: None });
+        }
+        let Some((id, beats)) = self.on_side(side).map(|h| (h.id, h.song.beats.as_ref())) else { return };
+        let Ok(cues) = self.library.cues(id) else { return };
+        if cues[slot].is_some() {
+            return self.act(Act::Hot { side, to: cues[slot] });
+        }
+        let now = self.controls.side(side);
+        let at = now.at / RATE;
+        // It's put on the beat if it's pressed in time to the music, and exactly here if the song is stopped.
+        let at = beats.filter(|_| now.playing && self.rules.hot_snap).map_or(at, |b| b.at(b.position(at).round())).max(0.0);
+        let _ = self.library.set_cue(id, slot, Some(at));
+        self.changed = true;
+    }
+
     pub(super) fn press(&mut self, press: Press) {
+        if let Press::Rules { rules } = press {
+            self.rules = rules;
+            return self.act(Act::Rules(rules));
+        }
         if self.booth.is_none() {
             match press {
                 Press::Open { mixer } => self.opening = Some(mixer),
@@ -177,7 +221,7 @@ impl Dj {
             return;
         }
         match press {
-            Press::Open { .. } => {}
+            Press::Open { .. } | Press::Rules { .. } => {}
             Press::Close => self.close_booth(),
             Press::Load { side, song } => {
                 let playing = |i: &usize| self.controls.side(*i).playing;
@@ -185,7 +229,12 @@ impl Dj {
                 // An empty one is best, and then one that's stopped.
                 let free = || (0..2).filter(|i| !playing(i)).min_by_key(|i| booth.sides[*i].is_some() || booth.loading[*i].is_some());
                 match side.map(|s| s.min(1)).or_else(free) {
-                    Some(side) => self.load_deck(side, song),
+                    Some(side) => {
+                        if let Some(booth) = &mut self.booth {
+                            booth.eager[side] = self.rules.play_loaded;
+                        }
+                        self.load_deck(side, song);
+                    }
                     None => (self.tell)(News::Notice("Both decks are playing. Drag the song on to the one you want to change.".into())),
                 }
             }
@@ -198,6 +247,15 @@ impl Dj {
                 self.act(Act::Play { side, on });
             }
             Press::Cue { side, down } => self.act(Act::Cue { side: side.min(1), down }),
+            Press::Hot { side, slot, down } => self.press_hot(side.min(1), slot.min(CUES - 1), down),
+            Press::ClearHot { side, slot } => {
+                let Some(id) = self.on_side(side.min(1)).map(|h| h.id) else { return };
+                let _ = self.library.set_cue(id, slot.min(CUES - 1), None);
+                self.changed = true;
+            }
+            Press::Loop { side, beats } => self.act(Act::Loop { side: side.min(1), beats: beats.map(|b| b.clamp(0.125, 64.0)) }),
+            Press::LoopIn { side } => self.act(Act::LoopIn { side: side.min(1) }),
+            Press::LoopOut { side } => self.act(Act::LoopOut { side: side.min(1) }),
             Press::Seek { side, at } => self.act(Act::Seek { side: side.min(1), at }),
             Press::Hold { side, to } => self.act(Act::Hold { side: side.min(1), to }),
             Press::Nudge { side, by } => self.act(Act::Nudge { side: side.min(1), by }),
@@ -233,6 +291,7 @@ impl Dj {
         let mut booth = Booth {
             sides: [None, None],
             loading: [None; 2],
+            eager: [false; 2],
             mixer,
             number: 0,
             lent: Vec::new(),
@@ -240,25 +299,29 @@ impl Dj {
             arrivals,
             stopped: [false; 2],
             told: (0, [false; 2]),
+            resuming: self.resuming,
         };
+        self.act(Act::Rules(self.rules));
+        (0..2).for_each(|side| self.act(Act::Lock { side, on: self.rules.lock }));
         self.act(Act::Mix(mixer));
+        let side = mixer.front();
         if let Some((id, song, shift)) = taken {
             booth.number = 1;
             booth.lent.push(song.clone());
-            booth.sides[0] = Some(Held { number: 1, id, song: song.clone() });
+            booth.sides[side] = Some(Held { number: 1, id, song: song.clone() });
             self.played.insert(id);
             self.act(Act::Open(Some(Taken { number: 1, song, shift })));
         } else {
             self.act(Act::Open(None));
         }
-        let empty = booth.sides[0].is_none();
+        let empty = booth.sides[side].is_none();
         self.booth = Some(booth);
         // Letting go of everything else frees its memory.
         self.wanted.lock().unwrap().clear();
         (self.current, self.next, self.playing, self.planning, self.resuming) = (None, None, None, None, None);
         (self.hurry, self.by_hand, self.jump) = (Hurry::No, None, None);
         if let Some(id) = waiting.filter(|_| empty) {
-            self.load_deck(0, id);
+            self.load_deck(side, id);
         }
         self.changed = true;
     }
@@ -275,7 +338,8 @@ impl Dj {
             return self.act(Act::Close(None));
         };
         self.wants_play = self.controls.side(side).playing;
-        self.became_current(held.id, None, held.song.clone());
+        let since = self.controls.side(side).at.max(0.0) / RATE;
+        self.became_current(held.id, None, held.song.clone(), since);
         self.send(Timeline::solo(held.song), false, |number, timeline| Command::Booth(Act::Close(Some((side, number, timeline)))));
     }
 
@@ -301,7 +365,11 @@ impl Dj {
         booth.lent.push(song.clone());
         booth.sides[side] = Some(Held { number: booth.number, id, song: song.clone() });
         let act = Act::Load { side, number: booth.number, song };
+        let eager = std::mem::take(&mut booth.eager[side]);
         self.act(act);
+        if eager {
+            self.act(Act::Play { side, on: true });
+        }
         // Its beats may have been found while it was loading.
         self.refresh_decks(id);
     }
@@ -332,7 +400,13 @@ impl Dj {
             }
             booth.loading[side] = None;
             match song {
-                Ok(song) => self.put_on(side, id, Arc::new(song)),
+                Ok(song) => {
+                    let place = booth.resuming.take().filter(|p| p.id == Some(id) && p.seconds < song.seconds() - 5.0);
+                    self.put_on(side, id, Arc::new(song));
+                    if let Some(place) = place {
+                        self.act(Act::Seek { side, at: place.seconds });
+                    }
+                }
                 Err(problem) => self.cannot_play(id, &problem),
             }
         }
@@ -354,7 +428,7 @@ impl Dj {
         let decks = booth.sides.each_ref().map(|held| {
             held.as_ref().map(|Held { number, id, song }| {
                 let (beats, bars) = song.beats.as_ref().map(|b| (b.times.clone(), b.is_bar.clone())).unwrap_or_default();
-                InHand { song: on_deck(*id, Some(song)), number: *number, beats, bars }
+                InHand { song: on_deck(*id, Some(song)), number: *number, beats, bars, cues: self.library.cues(*id).unwrap_or_default() }
             })
         });
         Some((Hands { decks, loading: booth.loading }, booth.told.0))

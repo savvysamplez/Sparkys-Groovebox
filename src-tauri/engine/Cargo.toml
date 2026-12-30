@@ -12,6 +12,7 @@ ebur128 = "0.1.10"
 rayon = "1"
 rten = { version = "0.24", default-features = false }
 rubato = "3"
+rustfft = "6"
 serde = { version = "1", features = ["derive"] }
 signalsmith-stretch = "0.1.3"
 symphonia = { version = "0.6", features = ["mp3", "mp2", "aac", "isomp4", "alac", "flac", "wav", "pcm", "adpcm", "aiff", "ogg", "vorbis", "caf", "mkv"] }

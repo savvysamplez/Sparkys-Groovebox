@@ -3,8 +3,8 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Catching, Done, Grow, useArea } from "./Area";
-import { addCut, cutOfWork, cutsOnPads, evenCuts, fillPads, freePads, padOf, numberPads, piecesOf, plainPad, unfillPads } from "./chops";
+import { Catching, useArea } from "./Area";
+import { addCut, cutOfWork, cutsOnPads, evenCuts, fillPads, freePads, isFree, padOf, numberPads, piecesOf, plainPad, unfillPads } from "./chops";
 import { Choice, ControlsContext, GrabLength } from "./Controls";
 import { randomName } from "./create";
 import { overStudio, useCarried, type Carried, type Point, type Spot } from "./Drag";
@@ -14,12 +14,19 @@ import { COLOURS, controlsOf, withControls, type Colours, type Look } from "./lo
 import { AllPads, Banks, carriedPad, ChosenPad, nameOf, Panel } from "./Pads";
 import { SaveBox, type MenuAt, type Question } from "./Popups";
 import { colourNow, keepColour, paint } from "./coloured";
+import { notTaken, songName, withBpm } from "./named";
+import { padStart } from "./settings";
+import { settingsNow, useSettings } from "./using";
 import { byCategory, Shelf } from "./Shelf";
 import type { Grid } from "./snippet";
 import { Wave } from "./Wave";
 import { needsSaving, type Before, type Work, type Working } from "./work";
 
 const FULL = "Every pad is set to Keep. Turn that off on the ones you want to fill.";
+const NONE = {
+  empty: "There are no empty pads. Take a sound off one, or let Fill pads use every pad in Options.",
+  bank: "Every pad in this bank is set to Keep. Turn that off on the ones you want to fill, or press the other bank’s name.",
+};
 
 type Props = {
   working: Working;
@@ -38,7 +45,6 @@ type Props = {
   onAsk: (question: Question) => void;
   /** Puts a sample in the studio, at the end of a track if it isn't said where. */
   onStudio: (what: Carried, spot?: Spot | null) => void;
-  onClose: () => void;
   say: (text: string) => void;
 };
 
@@ -53,7 +59,8 @@ function useShort() {
   return short;
 }
 
-export function Sampler({ working, tune, look, onLook, letters, onLetters, grid, onGrid, grab, onGrab, onMenu, onAsk, onStudio, onClose, say }: Props) {
+export function Sampler({ working, tune, look, onLook, letters, onLetters, grid, onGrid, grab, onGrab, onMenu, onAsk, onStudio, say }: Props) {
+  const settings = useSettings();
   const { work, open, close, change, cut, saved, forget, queue, bank, setBank, chosen, setChosen } = working;
   const [samples, setSamples] = useState<Samples | null>(null);
   const [places, setPlaces] = useState<number[]>([]);
@@ -112,13 +119,14 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
       void stop.then((off) => off());
       clearInterval(timer);
       void engine.samplerReady(false);
-      void engine.stopSample();
     };
   }, [fail, take, inTurn]);
+  // Only when it goes, or a grab that plays straight away would be cut off as this opens.
+  useEffect(() => () => void engine.stopSample(), []);
 
   const pads = samples?.pads;
   const made = samples?.made ?? [];
-  const put = (slot: number, sample: Sample) => (setChosen(slot), setPad(slot, () => plainPad(sample.path)));
+  const put = (slot: number, sample: Sample) => (setChosen(slot), setPad(slot, () => plainPad(sample.path, padStart(settings))));
   const dropAt = (sample: Sample, at: Point) => {
     const slot = padAt(at);
     if (slot !== null) put(slot, sample);
@@ -154,7 +162,7 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
         ...(sample ? [{ name: pad.piece ? "Edit the sample it’s from" : "Edit", act: () => openIt(sample) }] : []),
         { name: "Put it in the studio", act: () => onStudio(carriedPad(pad, made)) },
         { name: "Keep it when the pads are filled", on: pad.keep, act: () => setPad(slot, (p) => p && { ...p, keep: !p.keep }) },
-        { name: "Put its settings back", act: () => setPad(slot, (p) => p && { ...plainPad(p.path), part: p.part, piece: p.piece, keep: p.keep }) },
+        { name: "Put its settings back", act: () => setPad(slot, (p) => p && { ...plainPad(p.path, padStart(settings)), part: p.part, piece: p.piece, keep: p.keep }) },
         { name: "Put another here…", act: () => onMenu({ x, y, items: byCategory(made, (s) => put(slot, s)) }) },
         { name: "Take it off", act: () => setPad(slot, () => null) },
       ],
@@ -181,9 +189,9 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
     return () => void stop.then((off) => off());
   }, []);
   /** What's open, ready to go to the studio. It plays from the file it came from if it can. */
-  const carriedWork = ({ file, baked, edit, gain }: Work): Carried => {
+  const carriedWork = ({ file, song, baked, edit, gain }: Work): Carried => {
     const cut = file ? cutOfWork(baked, edit, gain) : null;
-    return file && cut !== null ? { name: file.name, sample: file, cut } : { name: file?.name ?? "New sample", unsaved: true };
+    return file && cut !== null ? { name: file.name, sample: file, cut } : { name: file?.name ?? song ?? "New sample", unsaved: true };
   };
   const cutAt = (at: number) => {
     const cuts = addCut(work!.edit, work!.cuts, at);
@@ -200,9 +208,11 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
   /** Puts the pieces on the pads. `clear` is a pad that's to be emptied first. */
   const fill = async (w: Work, path: string, clear = -1) => {
     const base = () => queue.current.now!.pads.map((p, i) => (i === clear && !p?.part ? null : p));
+    const { fillOn: on, hitMost, ...others } = settingsNow();
+    const filling = { on, bank, start: padStart(others as typeof settings) };
     let [cuts, note] = [w.cuts, ""];
     if (w.way === "hits") {
-      const free = freePads(base());
+      const free = Math.min(hitMost, freePads(base(), on, bank, path));
       cuts = free > 1 ? await engine.sampleHits(w.id, w.edit.from, w.edit.to, free - 1) : [];
       // That can take a moment, and things may have moved on.
       if (!here.current) return;
@@ -215,10 +225,10 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
     } else if (w.way !== "mine") cuts = evenCuts(w.edit, w.way);
     const pieces = piecesOf(w.edit, cuts);
     const before = base();
-    const { first, used } = fillPads(before, path, pieces);
-    if (used === 0) return say(FULL);
+    const { first, used } = fillPads(before, path, pieces, filling);
+    if (used === 0) return say(on === "all" ? FULL : NONE[on]);
     if (note === "" && w.way !== "mine" && w.way !== "hits" && pieces.length < w.way) note = `It’s only ${(w.edit.to - w.edit.from).toFixed(2)} seconds long. `;
-    changePads((all) => ({ ...all, pads: fillPads(all.pads.map((p, i) => (i === clear && !p?.part ? null : p)), path, pieces).pads }));
+    changePads((all) => ({ ...all, pads: fillPads(all.pads.map((p, i) => (i === clear && !p?.part ? null : p)), path, pieces, filling).pads }));
     cut(w.id, (now) => ({ cuts, loose: false, undo: remember(now, { path, pads: before }) }));
     setChosen(first);
     setBank(first < 8 ? 0 : 1);
@@ -228,11 +238,23 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
   const askToFill = () => {
     const all = queue.current.now;
     if (!work || !all || filling) return;
-    if (freePads(all.pads) === 0) return say(FULL);
+    const { fillOn: on, fillAsk } = settingsNow();
+    const file = work.file?.path;
+    if (freePads(all.pads, on, bank, file) === 0) return say(on === "all" ? FULL : NONE[on]);
     if (work.way === "mine" && piecesOf(work.edit, work.cuts).length < 2) return say("Press Cut here where you want each piece to start, and then Fill pads.");
-    if (needsSaving(work)) return setSaving("fill"); // the pads play files
-    setFilling(true);
-    fill(work, work.file!.path).catch(fail).finally(() => setFilling(false));
+    const go = () => {
+      if (needsSaving(work)) return setSaving("fill"); // the pads play files
+      setFilling(true);
+      fill(work, work.file!.path).catch(fail).finally(() => setFilling(false));
+    };
+    const others = all.pads.filter((p, i) => p && isFree(p, i, on, bank, file) && !(p.part && p.path === file)).length;
+    if (!fillAsk || others === 0) return go();
+    onAsk({
+      title: "Replace what’s on the pads?",
+      text: `${others === 1 ? "There’s a sound on one of them" : `There are sounds on ${others} of them`} already. Undo cuts brings back what was there.`,
+      yes: "Fill them",
+      act: go,
+    });
   };
 
   const save = async (name: string, category: string, _by: string, replace: boolean) => {
@@ -257,6 +279,16 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
     if (saving === "studio") return onStudio({ name, sample: { path, name, category } }, spot.current);
     const slot = all.pads.pads.findIndex((p) => p?.path === path);
     say(slot < 0 ? `Saved ${name}. All the pads are taken, so drag it on to the one you want.` : `Saved ${name}. It’s on pad ${slot + 1}.`);
+  };
+
+  // ---- What to call it ----
+
+  const names = made.map((m) => m.name);
+  const finish = ({ rhythm, edit }: Work, name: string) => (settings.saveBpm && rhythm ? withBpm(name, rhythm.bpm * edit.speed) : name);
+  /** A name to begin with, or nothing for one that's made up. */
+  const called = (w: Work) => {
+    const from = w.song ? w.song.slice(0, 60) : settings.saveName === "song" ? songName(w.from, w.at) : "";
+    return from ? notTaken(finish(w, from), names) : undefined;
   };
 
   // ---- How it looks ----
@@ -290,8 +322,6 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
               ))}
             </select>
           </label>
-          <Done title="Go back to your songs" onClick={onClose} />
-          <Grow area="sampler" />
         </div>
         <div className="scroll">
           <div className={`kit ${look.plan}`}>
@@ -314,7 +344,7 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
                 carried={carriedWork(work)}
                 onStudio={() => onStudio(carriedWork(work))}
                 onSave={() => filling || setSaving("save")}
-                onDelete={() => (work.file ? erase(work.file) : onAsk({ title: "Throw this away?", text: "It hasn’t been saved, so it can’t be brought back.", yes: "Throw it away", act: close }))}
+                onDelete={() => (work.file ? erase(work.file) : onAsk({ title: "Throw this away?", text: work.song ? "The song it came from stays as it is." : "It hasn’t been saved, so it can’t be brought back.", yes: "Throw it away", act: close }))}
                 fail={fail}
               />
             ) : (
@@ -393,7 +423,9 @@ export function Sampler({ working, tune, look, onLook, letters, onLetters, grid,
             categories={made.map((m) => m.category).filter(Boolean)}
             suggested={["Drums", "Loops", "Voices", "Sounds"]}
             remember="sampleCategory"
-            newName={() => randomName(made.map((m) => m.name))}
+            into={settings.saveShelf === "last" ? undefined : settings.saveShelf}
+            called={called(work)}
+            newName={() => finish(work, randomName(names))}
             onSave={save}
             onClose={() => setSaving(null)}
           />

@@ -3,6 +3,7 @@
 
 use std::{
     sync::{
+        atomic::{AtomicU64, Ordering::Relaxed},
         mpsc::{channel, RecvTimeoutError, Sender},
         Arc, Mutex,
     },
@@ -14,8 +15,8 @@ use groovebox_engine::deck::Controls;
 use groovebox_player::listen::Listener;
 use serde::Serialize;
 
-/// Listening stops by itself after this long with nothing to hear, as it keeps the PC awake.
-const GIVE_UP: Duration = Duration::from_secs(15 * 60);
+/// Listening stops by itself after this many minutes with nothing to hear, as it keeps the PC awake.
+const GIVE_UP: u64 = 15;
 /// How often to look at what's playing.
 const LOOK: Duration = Duration::from_millis(700);
 
@@ -45,16 +46,23 @@ enum Do {
 pub struct Outside {
     listener: Arc<Listener>,
     playing: Arc<Mutex<Playing>>,
+    /// How many quiet minutes to wait before it stops, or 0 to go on for ever.
+    patience: Arc<AtomicU64>,
     send: Sender<Do>,
 }
 
 impl Outside {
+    /// How many quiet minutes to wait before it stops listening, or 0 to go on for ever.
+    pub fn wait_for(&self, minutes: u64) {
+        self.patience.store(minutes, Relaxed);
+    }
+
     /// `changed` is told what to show, and `say` is told what the user should know.
     pub fn start(controls: Arc<Controls>, changed: impl Fn(&Playing) + Send + 'static, say: impl Fn(String) + Clone + Send + 'static) -> Self {
         let (send, asked) = channel();
         let trouble = say.clone();
         let listener = Listener::start(controls, move |problem| trouble(problem));
-        let outside = Self { listener, playing: Arc::default(), send };
+        let outside = Self { listener, playing: Arc::default(), patience: Arc::new(AtomicU64::new(GIVE_UP)), send };
         let this = outside.clone();
         thread::spawn(move || {
             let mut player = players::Players::default();
@@ -69,9 +77,11 @@ impl Outside {
                     Ok(Do::Skip) => player.skip(),
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
-                if this.listener.is_on() && this.listener.quiet_for() > GIVE_UP {
+                let minutes = this.patience.load(Relaxed);
+                if this.listener.is_on() && minutes > 0 && this.listener.quiet_for() > Duration::from_secs(minutes * 60) {
                     this.listener.listen(false);
-                    say("Nothing has played for 15 minutes, so the Groovebox stopped listening.".into());
+                    let long = if minutes == 60 { "an hour".into() } else { format!("{minutes} minutes") };
+                    say(format!("Nothing has played for {long}, so the Groovebox stopped listening."));
                 }
                 let mut new = Playing::default();
                 if this.listener.is_on() {

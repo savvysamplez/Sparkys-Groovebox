@@ -12,6 +12,8 @@ import { Visuals } from "./Visuals";
 import type { Keys } from "./actions";
 import type { Writing } from "./bigness";
 import { useKeys } from "./shortcuts";
+import type { Settings } from "./settings";
+import { startWith } from "./using";
 import { WindowBar } from "./WindowBar";
 import { useWriting } from "./writing";
 
@@ -25,6 +27,8 @@ export type Showing = {
   choices: { value: Watch; name: string }[];
   /** Whether there are any files they added, that can be taken off the list. */
   canForget: boolean;
+  /** The ones marked as favourites. */
+  liked: string[];
   /** Whether to say what each visual is called and who made it. */
   names: boolean;
   /** How long each one stays, in seconds, or 0 for the whole song. */
@@ -33,6 +37,8 @@ export type Showing = {
   writing?: Writing;
   /** The user's shortcuts. */
   keys?: Keys;
+  /** What has been changed of the choices in settings.ts. */
+  set?: Partial<Settings>;
 };
 
 /** Sent to the player. */
@@ -40,6 +46,7 @@ export type FromVisuals =
   | { do: "ready" | "make" | "choose" | "forget" | "toggle" }
   | { do: "watch"; watch: Watch }
   | { do: "names"; on: boolean }
+  | { do: "like"; id: string; on: boolean }
   | { do: "stay"; stay: number }
   | { do: "add"; paths: string[] }
   | { do: "say"; text: string };
@@ -63,7 +70,10 @@ export function VisualsWindow() {
     const stops = [
       listen<Now>("now", (e) => setNow(e.payload)),
       listen<Outside>("outside", (e) => setOutside(e.payload)),
-      listen<Showing>("visuals-showing", (e) => setShowing(e.payload)),
+      listen<Showing>("visuals-showing", (e) => {
+        startWith(e.payload.set);
+        setShowing(e.payload);
+      }),
       listen("close-visuals", close),
       getCurrentWebview().onDragDropEvent(({ payload }) => {
         if (payload.type === "enter") setDropping(payload.paths.length > 0);
@@ -86,6 +96,7 @@ export function VisualsWindow() {
         {...showing}
         onWatch={(watch) => ask({ do: "watch", watch })}
         onNames={(on) => ask({ do: "names", on })}
+        onLike={(id, on) => ask({ do: "like", id, on })}
         onStay={(stay) => ask({ do: "stay", stay })}
         onMake={() => ask({ do: "make" })}
         onAdd={() => ask({ do: "choose" })}

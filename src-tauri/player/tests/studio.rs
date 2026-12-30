@@ -6,7 +6,7 @@ use std::{fs, thread::sleep, time::Duration};
 
 use common::{write_song, Rig, Scratch};
 use groovebox_engine::{snippet, Frame, SAMPLE_RATE};
-use groovebox_player::{dj::Ask, studio::{Cut, Part, Plan}};
+use groovebox_player::{dj::Ask, studio::{Channel, Clicks, Cut, Finish, Mixing, Part, Plan}};
 
 const RATE: usize = SAMPLE_RATE as usize;
 
@@ -33,8 +33,8 @@ fn lay_out_play_and_save() {
 
     // At 125 BPM, from the second bar and twice round. One whose file has gone is left out.
     let part = |path: &str, at: f64| Part { path: scratch.0.join(path), speed: 1.25, track: 0, at, long: 8.0, every: 4.0, skip: 0.0, cut: None };
-    let mut plan = Plan { beat: 0.48, beats: 16.0, levels: [1.0; 8], looped: false, around: None, parts: vec![part("clicks.wav", 4.0), part("gone.wav", 0.0)] };
-    let (all, beats) = rig.studio.finish(&plan).unwrap();
+    let mut plan = Plan { beat: 0.48, beats: 16.0, mix: Mixing::default(), wired: false, looped: false, around: None, ease: None, clicks: None, parts: vec![part("clicks.wav", 4.0), part("gone.wav", 0.0)] };
+    let (all, beats) = rig.studio.finish(&plan, &[], false).unwrap();
     assert_eq!((all.len(), beats.len()), ((16.0 * 0.48 * RATE as f64) as usize, 16));
     let beat = (0.48 * RATE as f64) as usize;
     let loud = |from: usize, to: usize| all[from..to].iter().map(|s| s[0].unsigned_abs()).max().unwrap();
@@ -48,9 +48,9 @@ fn lay_out_play_and_save() {
     let [mut first, mut second] = [part("clicks.wav", 4.0), part("clicks.wav", 9.3)];
     (first.long, second.long, second.skip) = (5.3, 2.7, 5.3);
     let halves = Plan { parts: vec![first, second.clone()], ..plan.clone() };
-    assert!(rig.studio.finish(&halves).unwrap().0.iter().zip(&all).all(|(a, b)| a[0].abs_diff(b[0]) < 700), "it sounds the same");
+    assert!(rig.studio.finish(&halves, &[], false).unwrap().0.iter().zip(&all).all(|(a, b)| a[0].abs_diff(b[0]) < 700), "it sounds the same");
     second.at = 0.0;
-    let (alone, _) = rig.studio.finish(&Plan { parts: vec![second], ..plan.clone() }).unwrap();
+    let (alone, _) = rig.studio.finish(&Plan { parts: vec![second], ..plan.clone() }, &[], false).unwrap();
     let first_click = alone.iter().position(|s| s[0].unsigned_abs() > 3_000).unwrap() as f64 / (0.48 * RATE as f64);
     assert!((first_click - 0.7).abs() < 0.05, "the next beat is 0.7 on from there, not {first_click}");
 
@@ -61,7 +61,7 @@ fn lay_out_play_and_save() {
     assert!((piece.seconds - 0.6).abs() < 0.001 && (piece.bpm.unwrap() - 100.0).abs() < 0.1);
     let clicks_at = |cut: Option<Cut>| {
         let one = Part { long: 1.0, every: 1.0, cut, ..part("clicks.wav", 2.0) };
-        let (sound, _) = rig.studio.finish(&Plan { parts: vec![one], ..plan.clone() }).unwrap();
+        let (sound, _) = rig.studio.finish(&Plan { parts: vec![one], ..plan.clone() }, &[], false).unwrap();
         let first = sound.iter().position(|s| s[0].unsigned_abs() > 2_000).unwrap() as f64 / RATE as f64 - 0.96;
         (first, sound.iter().map(|s| s[0].unsigned_abs()).max().unwrap())
     };
@@ -72,7 +72,7 @@ fn lay_out_play_and_save() {
     assert_eq!(fs::read(&clip).unwrap(), before);
     assert!(rig.studio.sound(&clip, cut(9.0, 10.0, false, 1.0).as_ref()).is_err());
     let gone = Part { cut: cut(9.0, 10.0, false, 1.0), ..part("clicks.wav", 0.0) };
-    assert!(rig.studio.finish(&Plan { parts: vec![gone], ..plan.clone() }).unwrap_err().to_string().contains("nothing to hear"));
+    assert!(rig.studio.finish(&Plan { parts: vec![gone], ..plan.clone() }, &[], false).unwrap_err().to_string().contains("nothing to hear"));
 
     // It plays, and the music stops for it.
     let ids = rig.order();
@@ -94,10 +94,10 @@ fn lay_out_play_and_save() {
         rig.listen(0.9);
         assert!((5.7..7.7).contains(&rig.studio.place()), "{}", rig.studio.place());
     }
-    assert_eq!(rig.studio.finish(&plan).unwrap().0.len(), all.len());
+    assert_eq!(rig.studio.finish(&plan, &[], false).unwrap().0.len(), all.len());
     plan.around = None;
     // Turned right down while it plays.
-    plan.levels[0] = 0.0;
+    plan.mix.strips = vec![Channel { id: 1, gains: [0.0; 2], sends: Default::default(), into: None, splits: Vec::new() }];
     rig.studio.set(&plan).unwrap();
     rig.listen(0.2);
     assert_eq!(loudest(&rig.listen(1.0)), 0.0);
@@ -105,15 +105,29 @@ fn lay_out_play_and_save() {
     rig.studio.stop();
     rig.listen(0.2);
     assert_eq!(rig.studio.place(), -1.0);
-    assert!(rig.studio.finish(&plan).unwrap_err().to_string().contains("nothing to hear"));
-    plan.levels[0] = 1.0;
+    assert!(rig.studio.finish(&plan, &[], false).unwrap_err().to_string().contains("nothing to hear"));
+    plan.mix = Mixing::default();
 
     // Saved as a song and as a sample, and saved over.
-    let song = rig.studio.save_song(&plan, "Beats", "Clicks", None).unwrap();
+    let plain = Finish::default();
+    let song = rig.studio.save_song(&plan, &[], plain, "Beats", "Clicks", None).unwrap();
     assert!(song.ends_with("My Grooves/Beats/Clicks.wav") && rig.library.add(&[song.clone()]).unwrap().new == 1);
-    assert!(rig.studio.save_song(&plan, "Beats", "Clicks", None).is_err());
-    assert_eq!(rig.studio.save_song(&plan, "Beats", "Clicks", Some(&song)).unwrap(), song);
-    let (sound, beats) = rig.studio.finish(&plan).unwrap();
+    assert!(rig.studio.save_song(&plan, &[], plain, "Beats", "Clicks", None).is_err());
+    assert_eq!(rig.studio.save_song(&plan, &[], plain, "Beats", "Clicks", Some(&song)).unwrap(), song);
+    // In 24 bits it's the same sound, and as loud as the rest of the library it's louder. The metronome is in neither.
+    plan.clicks = Some(Clicks { level: 1.0, always: true, bar: 4, count: 2 });
+    let deep = rig.studio.save_song(&plan, &[], Finish { deep: true, ..plain }, "Beats", "Deep", None).unwrap();
+    let (file, plain_file) = (fs::read(&deep).unwrap(), fs::read(&song).unwrap());
+    assert_eq!((file[34], plain_file[34]), (24, 16));
+    let (a, b) = (snippet::read(&deep).unwrap(), snippet::read(&song).unwrap());
+    assert!(a.1 == b.1 && a.0.len() == b.0.len() && a.0.iter().zip(&b.0).all(|(a, b)| a[0].abs_diff(b[0]) < 3), "the same sound and beats");
+    let loud = rig.studio.save_song(&plan, &[], Finish { level: true, ..plain }, "Beats", "Loud", None).unwrap();
+    let power = |sound: &[[i16; 2]]| sound.iter().map(|s| f64::from(s[0]).powi(2)).sum::<f64>();
+    let louder = snippet::read(&loud).unwrap().0;
+    assert!(power(&louder) > power(&b.0) * 1.5 && louder.iter().all(|s| s[0].unsigned_abs() < 32_400));
+    [deep, loud].iter().for_each(|p| fs::remove_file(p).unwrap());
+    plan.clicks = None;
+    let (sound, beats) = rig.studio.finish(&plan, &[], false).unwrap();
     let sample = rig.sampler.keep(&sound, &beats, true, "Loops", "Clicks", None).unwrap();
     assert_eq!(rig.sampler.samples().pads.pads[0].as_ref().unwrap().path, sample);
     assert!((rig.studio.sound(&sample, None).unwrap().bpm.unwrap() - 125.0).abs() < 0.1);
@@ -129,6 +143,14 @@ fn lay_out_play_and_save() {
     assert!(moved.exists() && !path.exists() && song.exists());
     assert!(rig.studio.open(&song).is_err() && rig.studio.delete(&song).is_err());
     assert!(rig.studio.save("Ideas", "Song", "{}", Some(&song)).is_err());
+
+    // Copies that are made by themselves: the last two of each, and nothing else is touched.
+    let safe = |name: &str, minute: usize| rig.studio.keep_safe(name, &format!("2026-12-30 14-{minute:02}-00"), "{}", 2).unwrap();
+    let (first, other) = (safe("Clacks", 1), safe("Clacks two", 1));
+    let mine = rig.studio.save("Safe copies", "Clacks", "{}", None).unwrap();
+    let (second, third) = (safe("Clacks", 2), safe("Clacks", 3));
+    assert!(!first.exists() && [&other, &mine, &second, &third, &moved].iter().all(|p| p.exists()));
+    assert!(rig.studio.keep_safe("Clacks", "yesterday", "{}", 2).is_err());
 
     // It lets go of everything when it isn't wanted.
     rig.studio.set(&plan).unwrap();

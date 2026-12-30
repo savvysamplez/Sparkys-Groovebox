@@ -10,9 +10,9 @@ export const BANK = 8;
 /** Where Fill pads cuts: at the drum hits, into so many even parts, or where the user has cut. */
 export type Way = "hits" | "mine" | 4 | 8 | 16;
 
-/** How a pad is before it's changed. */
-export const plainPad = (path: string): Pad => ({
-  path, part: null, piece: null, pitch: 0, volume: 1, reverse: false, fadeIn: 0, fadeOut: 0, repeat: "off", blend: 0.005, hold: false, keep: false,
+/** How a pad is before it's changed. `start` is what the user wants new ones to be like. */
+export const plainPad = (path: string, start?: Partial<Pad>): Pad => ({
+  path, part: null, piece: null, pitch: 0, volume: 1, reverse: false, fadeIn: 0, fadeOut: 0, repeat: "off", blend: 0.005, hold: false, keep: false, ...start,
 });
 
 export type Piece = {
@@ -81,19 +81,25 @@ export function cutOfWork(baked: { edit: Edit; gain: number } | null, edit: Edit
   return { from: Math.max(0, edit.from - from), to: edit.to - from, reverse: edit.reverse, speed: edit.speed, fade: edit.fade, gain };
 }
 
-export const freePads = (pads: (Pad | null)[]) => pads.filter((p) => !p?.keep).length;
+/** The pads that Fill pads uses: all of them, the empty ones, or the bank the keys play. */
+export type FillOn = "all" | "empty" | "bank";
+/** Whether it can use this one. A pad that already has a piece of the same file counts as empty. */
+export const isFree = (pad: Pad | null, slot: number, on: FillOn = "all", bank = 0, path?: string) =>
+  !pad?.keep && (on === "all" || (on === "bank" ? Math.floor(slot / BANK) === bank : !pad || (!!pad.part && pad.path === path)));
+export const freePads = (pads: (Pad | null)[], on?: FillOn, bank?: number, path?: string) => pads.filter((p, i) => isFree(p, i, on, bank, path)).length;
 
-/** Puts the pieces on every pad that isn't kept, and takes old pieces off the ones that are left over. */
-export function fillPads(pads: (Pad | null)[], path: string, pieces: Piece[]): { pads: (Pad | null)[]; first: number; used: number } {
+export type Filling = { on?: FillOn; bank?: number; start?: Partial<Pad> };
+/** Puts the pieces on every pad that's free, and takes old pieces off the ones that are left over. */
+export function fillPads(pads: (Pad | null)[], path: string, pieces: Piece[], { on, bank, start }: Filling = {}): { pads: (Pad | null)[]; first: number; used: number } {
   let used = 0;
   let first = -1;
   const filled = pads.map((old, i) => {
-    if (old?.keep) return old;
+    if (!isFree(old, i, on, bank, path)) return old;
     const piece = pieces[used];
     if (!piece) return old?.part ? null : old;
     used++;
     if (first < 0) first = i;
-    return { ...plainPad(path), part: piece.part, piece: piece.number };
+    return { ...plainPad(path, start), part: piece.part, piece: piece.number };
   });
   return { pads: filled, first, used };
 }

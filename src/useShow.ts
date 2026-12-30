@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Show } from "./show";
+import { useSettings } from "./using";
 
 /** Starts the visuals on a canvas, and stops them when it goes. `onTrouble` is for when they can't go on. */
 export function useShow(canvas: RefObject<HTMLCanvasElement | null>, say: (text: string) => void, onTrouble: (text: string) => void) {
@@ -29,5 +30,8 @@ export function useShow(canvas: RefObject<HTMLCanvasElement | null>, say: (text:
       made?.stop();
     };
   }, [canvas]);
+  // The rest is looked at as each picture is drawn.
+  const { viSharp } = useSettings();
+  useEffect(() => show?.resize(), [show, viSharp]);
   return show;
 }

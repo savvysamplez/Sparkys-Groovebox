@@ -6,9 +6,13 @@ import { engine } from "./engine";
 import { convertMilk } from "./milk";
 import { pictureText } from "./pictures";
 import { BUILT_IN, OURS } from "./builtIn";
+import { isDue } from "./frames";
+import { ahead, bag, follow, kept, lit, type Hits, type Light } from "./moving";
+import { kindsOn } from "./settings";
+import { settingsNow } from "./using";
 
-/** All of them, only the user's, only the built-in ones, or one category of those. */
-export type Source = "all" | "mine" | "builtIn" | `built:${string}`;
+/** All of them, only the user's, only the built-in ones, only favourites, or one category of the built-in ones. */
+export type Source = "all" | "mine" | "builtIn" | "liked" | `built:${string}`;
 /** Where one of the user's own is, or for a built-in one its category and number. */
 type Pick = string | { set: string; at: number };
 type BuiltIn = { name: string; preset: Preset };
@@ -18,10 +22,8 @@ const SETS = import.meta.glob<BuiltIn[]>("./visuals/*.json", { import: "default"
 /** Every built-in one has the same `Pick` each time, so they can be told apart. */
 const picks = new Map(BUILT_IN.map(({ id, count }) => [id, Array.from({ length: count }, (_, at) => ({ set: id, at }))]));
 
-/** Drawing any bigger than this is hard work for a laptop, and hardly looks different. */
-const MOST_PIXELS = 1600 * 900;
-/** 60 pictures a second, whatever the screen can do. */
-const GAP = 1000 / 60 - 3;
+/** What each is kept as when it's a favourite. */
+const nameOf = (pick: Pick) => (typeof pick === "string" ? pick : `${pick.set}:${pick.at}`);
 
 /** What's shown for a picture that's gone. */
 const NOTHING = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
@@ -29,10 +31,18 @@ const NOTHING = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAA
 const fileName = (path: string) => path.replace(/^.*[\\/]/, "").replace(/\.milk$/i, "");
 
 export class Show {
-  /** Told what's showing now, and who made it if that's known. */
-  onShowing: (name: string, by: string) => void = () => {};
+  /** Told what's showing now, who made it if that's known, and what it's kept as when it's a favourite. */
+  onShowing: (name: string, by: string, id: string) => void = () => {};
   private drawer: Visualizer;
   private sound = new Uint8Array(2048).fill(128);
+  /** The latest of it, for when the picture is to move later. */
+  private heard: { at: number; sound: Uint8Array<ArrayBuffer> }[] = [];
+  private hits: Hits;
+  /** How bright it has been, and a tiny copy of the picture to see that with. */
+  private light: Light | null = null;
+  private tiny: CanvasRenderingContext2D | null = null;
+  /** Wants telling at the next big hit of bass. */
+  private onHit: (() => void) | null = null;
   private middle = new Uint8Array(1024);
   private asking = false;
   private last = 0;
@@ -51,6 +61,7 @@ export class Show {
   private broken = new Set<Pick>();
   private mine: string[] = [];
   private source: Source = "all";
+  private liked: string[] = [];
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -68,14 +79,17 @@ export class Show {
       link(program);
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) this.failed = true;
     };
+    this.hits = follow(this.drawer.renderer);
     this.timer = requestAnimationFrame(this.frame);
   }
 
+  /** The sharper it is, the harder it is to draw, so it's only as big as the options say. */
   private size() {
+    const most = settingsNow().viSharp || Infinity;
     const ratio = window.devicePixelRatio;
     const box = this.canvas.getBoundingClientRect();
     const [width, height] = [box.width * ratio, box.height * ratio];
-    const shrink = Math.min(1, Math.sqrt(MOST_PIXELS / (width * height)));
+    const shrink = Math.min(1, Math.sqrt(most / (width * height)));
     return [Math.max(2, Math.round(width * shrink)), Math.max(2, Math.round(height * shrink))];
   }
 
@@ -90,7 +104,9 @@ export class Show {
   private frame = (time: number) => {
     if (this.stopped) return;
     this.timer = requestAnimationFrame(this.frame);
-    if (time - this.last < GAP) return;
+    const { viFrames, viLate } = settingsNow();
+    if (!isDue(time, this.last, viFrames)) return;
+    const gap = time - this.last;
     this.last = time;
     if (this.drawer.gl.isContextLost()) {
       this.stop();
@@ -101,11 +117,43 @@ export class Show {
       this.asking = true;
       engine
         .heard()
-        .then((sound) => (this.sound = new Uint8Array(sound)), () => {})
+        .then((sound) => this.heard.push({ at: performance.now(), sound: new Uint8Array(sound) }), () => {})
         .finally(() => (this.asking = false));
     }
+    this.sound = ahead(this.heard, performance.now() - viLate) ?? this.sound;
     this.draw();
+    this.shade(gap);
+    if (this.hits.hit) this.onHit?.();
   };
+
+  /** Brighter or darker, and without sudden jumps if that's wanted. */
+  private shade(gap: number) {
+    const { viBright, viCalm } = settingsNow();
+    let shown = viBright / 100;
+    if (viCalm) {
+      this.tiny ??= Object.assign(document.createElement("canvas"), { width: 16, height: 9 }).getContext("2d", { willReadFrequently: true });
+      this.tiny!.drawImage(this.canvas, 0, 0, 16, 9);
+      const { data } = this.tiny!.getImageData(0, 0, 16, 9);
+      let light = 0;
+      for (let i = 0; i < data.length; i += 4) light += (data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11) / 255;
+      light /= data.length / 4;
+      this.light = lit(this.light, light, Math.min(gap / 1000, 1));
+      shown *= kept(this.light, light);
+    } else this.light = null;
+    const filter = shown === 1 ? "" : `brightness(${shown.toFixed(3)})`;
+    if (this.canvas.style.filter !== filter) this.canvas.style.filter = filter;
+  }
+
+  /** Calls it at the next big hit of bass, or after a few seconds if there isn't one. */
+  onBeat(act: () => void) {
+    const over = () => {
+      clearTimeout(timer);
+      if (this.onHit === over) this.onHit = null;
+      if (!this.stopped) act();
+    };
+    const timer = setTimeout(over, 4000);
+    this.onHit = over;
+  }
 
   /** Gets a visual ready to show, with the user's picture if it has one. */
   private async ready(milk: string) {
@@ -170,19 +218,28 @@ export class Show {
     this.source = source;
     this.waiting = [];
   }
+  /** Which are favourites. The ones already waiting stay, unless only favourites are wanted. */
+  likes(liked: string[]) {
+    this.liked = liked;
+    if (this.source === "liked") this.waiting = [];
+  }
+  /** Chooses again, as the options have changed. */
+  again() {
+    this.waiting = [];
+  }
 
-  /** The next one, going through them all in a random order before any comes round again. */
+  /** The next one, going through them all before any comes round again. */
   private pick(): Pick | undefined {
     if (this.waiting.length === 0) {
+      const s = settingsNow();
+      const mixed = s.viOrder === "mixed";
+      const kinds = kindsOn(s, [...picks.keys()]);
       const all: Pick[] = [];
-      if (this.source === "all" || this.source === "mine") all.push(...this.mine);
-      for (const [id, set] of picks) if (this.source === `built:${id}` || this.source === "all" || this.source === "builtIn" || (this.source === "mine" && this.mine.length === 0)) all.push(...set);
-      const good = all.filter((p) => !this.broken.has(p));
-      this.waiting = good.length > 1 ? good.filter((p) => p !== this.showing) : good;
-      for (let i = this.waiting.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [this.waiting[i], this.waiting[j]] = [this.waiting[j], this.waiting[i]];
-      }
+      if (this.source !== "builtIn" && !this.source.startsWith("built:")) all.push(...this.mine);
+      for (const [id, set] of picks) if (this.source === `built:${id}` || this.source === "liked" || (kinds.includes(id) && (this.source === "all" || this.source === "builtIn")) || (this.source === "mine" && this.mine.length === 0)) all.push(...set);
+      const liked = (p: Pick) => this.liked.includes(nameOf(p));
+      const good = all.filter((p) => !this.broken.has(p) && (this.source !== "liked" || liked(p)));
+      this.waiting = bag(good, this.showing, mixed, (p) => (mixed && this.source !== "liked" && liked(p) ? s.viLiked : 1));
     }
     return this.waiting.pop();
   }
@@ -193,14 +250,14 @@ export class Show {
     if (typeof pick === "string" && this.mine.length <= 10) this.say(`“${fileName(pick)}” can’t be shown here, so it was skipped.`);
   }
 
-  async next(blend = 2.5) {
+  async next(blend = settingsNow().viBlend) {
     const mine = ++this.choosing;
     const overtaken = () => this.stopped || mine !== this.choosing;
     for (let tries = 0; tries < 20; tries++) {
       const pick = this.pick();
       if (pick === undefined) {
-        if (this.source !== "mine") return;
-        this.say("None of your visuals can be shown here, so the built-in ones are on.");
+        if (this.source !== "mine" && this.source !== "liked") return;
+        this.say(`None of your ${this.source === "liked" ? "favourites" : "visuals"} can be shown here, so the built-in ones are on.`);
         this.source = "builtIn";
         continue;
       }
@@ -223,7 +280,7 @@ export class Show {
         if (overtaken()) return;
         if (!this.failed) {
           this.showing = pick;
-          this.onShowing(own ? own.name : fileName(pick as string), madeBy(text));
+          this.onShowing(own ? own.name : fileName(pick as string), madeBy(text), nameOf(pick));
           return;
         }
       } catch {
@@ -248,7 +305,8 @@ export class Show {
     // The new one can take a moment to get ready, and the fade waits for its first picture.
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        const going = old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: Math.min(seconds, 1.5) * 1000, easing: "ease-in-out", fill: "forwards" });
+        const going = old.animate([{ opacity: 1 }, { opacity: 0 }], { // Two pictures at once look muddled for longer than this.
+          duration: Math.max(Math.min(seconds, 1.5), seconds * 0.6) * 1000, easing: "ease-in-out", fill: "forwards" });
         void going.finished.then(() => old.remove(), () => old.remove());
       }),
     );
@@ -256,6 +314,7 @@ export class Show {
 
   stop() {
     this.stopped = true;
+    this.onHit = null;
     this.faded?.remove();
     cancelAnimationFrame(this.timer);
     this.drawer.loseGLContext();

@@ -45,7 +45,7 @@ impl std::fmt::Display for TooLong {
 
 pub fn load(path: &Path) -> Result<Vec<Frame>> {
     let (frames, rate) = decode(path)?;
-    resample(frames, rate)
+    resample(frames, rate, SAMPLE_RATE)
 }
 
 /// What a file says about itself. Reading this is quick, as no sound is decoded.
@@ -210,8 +210,8 @@ fn decode_most(path: &Path) -> Result<(Vec<Frame>, u32)> {
     Ok((frames, rate))
 }
 
-fn resample(frames: Vec<Frame>, rate: u32) -> Result<Vec<Frame>> {
-    if rate == SAMPLE_RATE {
+pub(crate) fn resample(frames: Vec<Frame>, rate: u32, to: u32) -> Result<Vec<Frame>> {
+    if rate == to {
         return Ok(frames);
     }
     let params = SincInterpolationParameters {
@@ -221,7 +221,7 @@ fn resample(frames: Vec<Frame>, rate: u32) -> Result<Vec<Frame>> {
         oversampling_factor: 256,
         window: WindowFunction::BlackmanHarris2,
     };
-    let ratio = SAMPLE_RATE as f64 / rate as f64;
+    let ratio = to as f64 / rate as f64;
     let mut resampler = Async::<f32>::new_sinc(ratio, 1.1, &params, 4096, 2, FixedAsync::Input)?;
     let input = InterleavedSlice::new(frames.as_flattened(), 2, frames.len())
         .map_err(|e| anyhow!("{e:?}"))?;

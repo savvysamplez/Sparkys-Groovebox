@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { clock, engine, type Mix, type Now, type OnDeck } from "./engine";
+// What Auto mix is about to do, drawn as one long wave above the decks.
+
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { clock, engine, type Mix, type Now, type OnDeck, type Switches } from "./engine";
 import { moved, NOTICE, type Fade, type Part } from "./fade";
-import { useArea } from "./Area";
-import { Icon } from "./icons";
+import type { Side } from "./mixer";
 import { useZoom, ZoomBar, ZoomButtons } from "./Zoom";
 import { follow, type Span } from "./span";
 import { useDrawings } from "./themed";
 
-function howItMixes(mix: Mix, waiting: boolean, byHand: boolean) {
+function howItMixes(mix: Mix, waiting: boolean, byHand: boolean, style: Switches["style"]) {
   const length = Math.round(mix.mixEnd - mix.mixStart);
-  if (byHand && mix.kind === "shortFade") return `A ${length} second fade`;
+  if (mix.kind === "cut") return "Straight into the next song";
+  if ((byHand || style !== "auto") && mix.kind === "shortFade") return `A ${length} second fade`;
   if (byHand && mix.kind === "beatMatch") return `Beat matched for ${length} seconds`;
   if (mix.kind === "echoOut") return "Tempos are too far apart, so it echoes out";
   if (mix.kind !== "beatMatch") return waiting ? "A short fade, unless the beats are found in time" : "A short fade, as there’s no beat to match";
@@ -47,8 +49,9 @@ function drawSong(
   }
 }
 
-/** `waiting` means the beats of one of these songs are still to be found. */
-export function Decks({ now, position, waiting }: { now: Now; position: number; waiting: boolean }) {
+/** Both songs as one long wave, with the fade between them, which can be dragged. `waiting` means the beats of one of these songs
+ * are still to be found, and `on` is the deck of the one that's playing. */
+export function MixStrip({ now, position, waiting, on, style, children }: { now: Now; position: number; waiting: boolean; on: Side; style: Switches["style"]; children: ReactNode }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const { current, next, mix: planned } = now;
@@ -107,8 +110,9 @@ export function Decks({ now, position, waiting }: { now: Now; position: number; 
   const look = useDrawings();
   const { width, height } = size;
   const scale = window.devicePixelRatio || 1;
+  const inks = on === 0 ? { first: [look.played, look.ahead], next: look.next } : { first: [look.next, look.nextAhead], next: look.played };
   useEffect(() => {
-    pictures.current = [look.played, look.ahead].map((colour) => {
+    pictures.current = inks.first.map((colour) => {
       const picture = document.createElement("canvas");
       picture.width = width * scale;
       picture.height = height * scale;
@@ -121,8 +125,8 @@ export function Decks({ now, position, waiting }: { now: Now; position: number; 
       if (mix) {
         const [left, right] = [place(start), place(end)];
         const wash = c.createLinearGradient(left, 0, right, 0);
-        wash.addColorStop(0, `${look.wave}24`);
-        wash.addColorStop(1, `${look.next}24`);
+        wash.addColorStop(0, `${inks.first[0]}24`);
+        wash.addColorStop(1, `${inks.next}24`);
         c.fillStyle = wash;
         c.fillRect(left, 4, right - left, height - 8);
       }
@@ -135,7 +139,7 @@ export function Decks({ now, position, waiting }: { now: Now; position: number; 
       if (mix && next) {
         // Past the mix the next song is back at its own speed, so it's lined up from there.
         const offset = total - next.seconds + slid;
-        drawSong(c, box, { outline: outlineOf(next), from: start, to: total, offset, colour: look.next, fade: (t) => Math.sin((across(t) * Math.PI) / 2) });
+        drawSong(c, box, { outline: outlineOf(next), from: start, to: total, offset, colour: inks.next, fade: (t) => Math.sin((across(t) * Math.PI) / 2) });
         const [left, right] = [place(start), place(end)];
         c.strokeStyle = look.pale;
         c.setLineDash([3, 4]);
@@ -144,7 +148,7 @@ export function Decks({ now, position, waiting }: { now: Now; position: number; 
         c.stroke();
         c.setLineDash([]);
         c.lineWidth = 2;
-        for (const [stroke, from, to] of [[look.mixOut, 8, height - 8], [look.mixIn, height - 8, 8]] as const) {
+        for (const [stroke, from, to] of [[on === 0 ? look.mixOut : look.mixIn, 8, height - 8], [on === 0 ? look.mixIn : look.mixOut, height - 8, 8]] as const) {
           const half = (left + right) / 2;
           c.strokeStyle = stroke;
           c.beginPath();
@@ -155,7 +159,7 @@ export function Decks({ now, position, waiting }: { now: Now; position: number; 
       }
       return picture;
     });
-  }, [current, next, planned, draft, total, width, height, scale, view.from, view.to, fine, look]);
+  }, [current, next, planned, draft, total, width, height, scale, view.from, view.to, fine, look, on]);
 
   const x = total > 0 ? place(Math.min(total, position)) : 0;
   useEffect(() => {
@@ -206,25 +210,22 @@ export function Decks({ now, position, waiting }: { now: Now; position: number; 
     else if (mix) heading = `Mix starts in ${clock(Math.ceil(mix.mixStart - position))}`;
     else if (next) heading = "Getting the next song ready…";
     else if (now.playing) heading = "Nothing after this";
-    if (mix && !now.busy) detail = draft?.held ? "Let go to put it here" : howItMixes(mix, waiting, now.byHand);
+    if (mix && !now.busy) detail = draft?.held ? "Let go to put it here" : howItMixes(mix, waiting, now.byHand, style);
   }
 
   return (
-    <section {...useArea("decks", "decks")} aria-label="Live mix">
-      <div className="headers">
-        <Deck song={current} side="now" title={now.playing || !current ? "Now playing" : "Paused"} icon="live" />
-        <div className="mix">
-          {heading}
-          <p>
+    <div className="autoStrip">
+      <div className="autoSays">
+          <b>{heading}</b>
+          <span>
             {detail}
             {now.byHand && mix && !now.busy && !draft?.held && (
               <button className="reset" title="Let the Groovebox choose where to mix these two" onClick={() => engine.press({ do: "autoFade" })}>
                 Reset
               </button>
             )}
-          </p>
-        </div>
-        <Deck song={next} side="next" title="Coming next" icon="next" />
+          </span>
+          <div>{children}</div>
       </div>
       <div className="waveRow">
         <div className={zoomed ? "waveBox zoomed" : "waveBox"} ref={waves}>
@@ -264,7 +265,7 @@ export function Decks({ now, position, waiting }: { now: Now; position: number; 
       <ZoomButtons zooming={zooming} at={shown} off={!current} />
       </div>
       {!current && <p className="ready">Double-click a song, or press play</p>}
-    </section>
+    </div>
   );
 }
 
@@ -348,26 +349,6 @@ function FadeHandles({ fade, bar, position, seconds, scale, from, onDraft, onMov
           onKeyDown={(e) => keys(e, part)}
         />
       ))}
-    </div>
-  );
-}
-
-function Deck({ song, side, title, icon }: { song: OnDeck | null; side: "now" | "next"; title: string; icon: "live" | "next" }) {
-  return (
-    <div className={side === "next" ? "deck right" : "deck"}>
-      {song && (
-        <>
-          <div className={`meta ${side}`}>
-            <Icon name={icon} />
-            <strong>{title}</strong>
-            <span>{song.bpm ? `${Math.round(song.bpm)} BPM` : "– BPM"}</span>
-          </div>
-          <div className="track">
-            <b title={song.title}>{song.title}</b>
-            <span>{song.artist}</span>
-          </div>
-        </>
-      )}
     </div>
   );
 }

@@ -3,20 +3,18 @@
 import { memo, useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
 import { Grow, useArea } from "./Area";
 import { clock, engine, type Now, type OnDeck } from "./engine";
-import { armAt, EMPTY, INNER, OUTER, PIVOT, progressAt, REST, seat, step, wishes, type Turntable, type Wish } from "./turntable";
+import { isDue } from "./frames";
+import { settingsNow } from "./using";
+import { armAt, EMPTY, INNER, OUTER, PIVOT, progressAt, REST, step, wishes, type Turntable, type Wish } from "./turntable";
 
 /** The drawing covers this much around the record, in its own units. */
 const BOX = { left: -112, top: -112, width: 280, height: 224 };
 const NOTHING: Wish = { song: null, progress: null, down: false, spinning: false };
 
-type Props = { /** Whether to show the arms. */ arm: boolean; now: Now; position: number; /** The position is from before the last change. */ stale: boolean };
+type Props = { /** The deck of the song that's playing. */ on: 0 | 1; /** Whether to show the arms. */ arm: boolean; now: Now; position: number; /** The position is from before the last change. */ stale: boolean };
 
-export function Turntables({ arm, now, position, stale }: Props) {
+export function Turntables({ on, arm, now, position, stale }: Props) {
   const { current, next, mix } = now;
-  const [seats, setSeats] = useState(() => seat({ on: 0, current: null, next: null }, current?.id ?? null, next?.id ?? null));
-  const seated = seat(seats, current?.id ?? null, next?.id ?? null);
-  if (seated.on !== seats.on || seated.current !== seats.current || seated.next !== seats.next) setSeats(seated);
-  const { on } = seated;
 
   const wanted = useRef<[Wish, Wish]>([NOTHING, NOTHING]);
   if (!stale || !current) {
@@ -39,6 +37,7 @@ export function Turntables({ arm, now, position, stale }: Props) {
     let frame = 0;
     let before = 0;
     const move = (time: number) => {
+      if (before && !isDue(time, before, settingsNow().frames)) return void (frame = requestAnimationFrame(move));
       const seconds = before ? Math.min(0.1, (time - before) / 1000) : 1 / 60;
       before = time;
       let moved = false;

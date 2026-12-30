@@ -13,13 +13,30 @@ use groovebox_engine::{
 use groovebox_player::{
     dj::Ask,
     library::Library,
-    sampler::{Pad, Pads, PADS},
+    sampler::{Pad, Pads, Rules, PADS},
 };
 
 const PLAIN: Edit = Edit { from: 0.0, to: 1.0, reverse: false, speed: 1.0, fade: 0.0 };
 
 fn loudest(sound: &[Frame]) -> f32 {
     sound.iter().map(|f| f[0].abs()).fold(0.0, f32::max)
+}
+
+#[test]
+fn a_song_is_only_ever_copied() {
+    let scratch = Scratch::new("copied");
+    let song = scratch.0.join("Music/Pad.wav");
+    write_song(&song, 120.0, 12, 55.0);
+    let before = fs::read(&song).unwrap();
+    let rig = Rig::new(&scratch.0.join("library.db"));
+    let taken = rig.sampler.open_song(&song).unwrap();
+    assert!((taken.seconds - 6.0).abs() < 0.1);
+    let edit = Edit { from: 1.0, to: 3.0, ..PLAIN };
+    // Even if it's asked to take the song's place.
+    assert!(rig.sampler.save(taken.id, &edit, &[], 1.0, false, "Sounds", "Pad", Some(&song)).is_err());
+    let saved = rig.sampler.save(taken.id, &edit, &[], 1.0, false, "Sounds", "Pad", None).unwrap();
+    assert!(saved.starts_with(scratch.0.join("My Samples")) && saved.exists());
+    assert_eq!(fs::read(&song).unwrap(), before);
 }
 
 #[test]
@@ -286,4 +303,35 @@ fn pieces_on_pads_play_their_own_part_at_the_songs_tempo() {
     assert!((took / matched - 1.0).abs() < 0.2, "{took}");
     let deeper = long(&mut rig, Pad { pitch: -5.0, ..whole });
     assert!((deeper / took - 1.0).abs() < 0.05, "its note changes, and not how long it takes: {deeper} and {took}");
+}
+
+#[test]
+fn new_samples_and_pads_go_by_the_users_choices() {
+    let scratch = Scratch::new("choices");
+    let rig = Rig::new(&scratch.0.join("library.db"));
+    let song = scratch.0.join("Music/Loud.wav");
+    fs::create_dir_all(song.parent().unwrap()).unwrap();
+    fs::write(&song, snippet::to_wav(&vec![[12_000; 2]; 4 * 44_100], &[])).unwrap();
+    let taken = rig.sampler.open_song(&song).unwrap();
+    let edit = Edit { from: 1.0, to: 2.0, ..PLAIN };
+    let save = |name: &str, looped: bool| rig.sampler.save(taken.id, &edit, &[], 1.0, looped, "Sounds", name, None).unwrap();
+    let first = |path: &std::path::Path| snippet::read(path).unwrap().0;
+
+    // Before anything is chosen, the ends fade a little and the pad is plain.
+    let usual = first(&save("Usual", false));
+    assert!(usual[0][0] == 0 && usual[60][0] < 12_000 && usual[200][0] == 12_000);
+    assert_eq!(rig.sampler.samples().pads.pads[0].as_ref().unwrap(), &Pad { path: rig.sampler.samples().made[0].path.clone(), ..Pad::default() });
+
+    let rules: Rules = serde_json::from_str(r#"{"ease":0,"hold":true,"repeat":"backAndForth","fadeIn":0.01,"fadeOut":0.05,"volume":0.8}"#).unwrap();
+    assert_eq!(rules.apart, Rules::default().apart);
+    rig.sampler.set_rules(rules);
+    let sharp = save("Sharp", false);
+    assert!(first(&sharp).iter().all(|f| f[0] == 12_000));
+    let pad = rig.sampler.samples().pads.pads[1].clone().unwrap();
+    assert_eq!(pad, Pad { path: sharp.clone(), hold: true, repeat: Repeat::BackAndForth, fade_in: 0.01, fade_out: 0.05, volume: 0.8, ..Pad::default() });
+    // One that's made to go round does, whatever new pads do. Saving again leaves the pad as it is.
+    save("Round", true);
+    assert_eq!(rig.sampler.samples().pads.pads[2].as_ref().unwrap().repeat, Repeat::Round);
+    rig.sampler.save(taken.id, &edit, &[], 1.0, false, "Sounds", "Sharp", Some(&sharp)).unwrap();
+    assert_eq!(rig.sampler.samples().pads.pads[1].as_ref(), Some(&pad));
 }

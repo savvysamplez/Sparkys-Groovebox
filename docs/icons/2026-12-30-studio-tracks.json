@@ -1,0 +1,17 @@
+{
+  "title": "Studio tracks",
+  "stroke": 1.75,
+  "sizes": [14, 18, 27],
+  "existing": "../../src/icons.tsx",
+  "icons": {
+    "arm": { "name": "Ready to record", "hint": "This track records when you press Record", "svg": "<path d=\"M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0\"/><path d=\"M15.500 12a3.500 3.500 0 1 1-7 0 3.500 3.500 0 1 1 7 0\" fill=\"currentColor\"/>" },
+    "record": { "name": "Record", "hint": "Records on to every track that's ready", "svg": "<path d=\"M18.500 12a6.500 6.500 0 1 1-13 0 6.500 6.500 0 1 1 13 0\" fill=\"currentColor\"/>" },
+    "solo": { "name": "Solo", "hint": "Hear just this one", "svg": "<path d=\"M4 15v-3a8 8 0 0 1 16 0v3\"/><path d=\"M3.500 14.500h3.500v5.500h-2a1.500 1.500 0 0 1-1.500-1.500zM20.500 14.500h-3.500v5.500h2a1.500 1.500 0 0 0 1.500-1.500z\" fill=\"currentColor\"/>" },
+    "mic": { "name": "Record from", "hint": "A microphone, a lead, or what this PC is playing", "svg": "<path d=\"M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21M8.500 21h7\"/>" }
+  },
+  "rows": [
+    { "name": "On each track", "icons": ["arm", "muted", "solo", "effects"], "on": ["arm", "solo"], "off": [] },
+    { "name": "The transport", "icons": ["play", "stop", "record", "loop", "live"], "on": ["record"], "off": [] },
+    { "name": "Recording", "icons": ["mic"], "on": [], "off": [] }
+  ]
+}

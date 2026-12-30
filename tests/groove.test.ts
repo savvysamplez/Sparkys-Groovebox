@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { SampleSound } from "../src/engine.ts";
-import { addClip, catchOn, coveredBy, edgesOf, heardOf, loopOf, loopPart, moveAll, trimStart, beatsLong, beatsMost, beatsShown, dropTrack, EMPTY, fitOf, freeSpot, insideOf, linesBetween, nextStep, paste, place, placeName, planOf, read, refit, repeat, slowest, snapTo, soundKey, split, stepOf, tempoOf, write, type Clip, type Groove } from "../src/groove.ts";
+import { addClip, BARS, barOf, clock, freshGroove, goRound, keepLevels, playOf, trimUnder, withBar, catchOn, coveredBy, edgesOf, heardOf, loopOf, loopPart, moveAll, trimStart, beatsLong, beatsMost, beatsShown, EMPTY, fitOf, freeSpot, insideOf, linesBetween, nextStep, paste, place, placeName, planOf, read, refit, repeat, slowest, snapTo, soundKey, split, stepOf, tempoOf, write, type Clip, type Groove } from "../src/groove.ts";
+import { dropTracks } from "../src/nest.ts";
 
 const sound = (seconds: number, bpm: number | null): SampleSound => ({ seconds, bpm, picture: [] });
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.001, `${a} is not ${b}`);
@@ -83,14 +84,14 @@ test("another one goes straight after it", () => {
 });
 
 test("taking a track away takes what's on it, and moves the others up", () => {
-  const less = dropTrack(groove(clip(), clip({ id: 2, track: 1 }), clip({ id: 3, track: 3 })), 1);
+  const less = dropTracks(groove(clip(), clip({ id: 2, track: 1 }), clip({ id: 3, track: 3 })), [1]);
   assert.deepEqual([less.tracks.length, less.clips.map((c) => [c.id, c.track])], [3, [[1, 0], [3, 2]]]);
 });
 
 test("the engine is told what to play, without samples that have gone", () => {
   const g = { ...groove(clip({ path: "a", at: 4, long: 8 }), clip({ id: 2, path: "gone" })), tracks: [{ volume: 0.5, muted: false }, { volume: 1, muted: true }] };
   const plan = planOf(g, { a: sound(2.4, 100), gone: null });
-  assert.deepEqual([plan.beat, plan.beats, plan.looped, plan.levels], [0.5, 12, true, [0.5, 0, 0, 0, 0, 0, 0, 0]]);
+  assert.deepEqual([plan.beat, plan.beats, plan.looped, plan.mix.strips.map((s) => s.gains[0])], [0.5, 12, true, [0.5, 0]]);
   assert.deepEqual(plan.parts.map((p) => [p.path, p.track, p.at, p.long, p.every]), [["a", 0, 4, 8, 4]]);
   assert.equal(plan.parts[0].skip, 0);
   near(plan.parts[0].speed, 1.2);
@@ -184,11 +185,14 @@ test("with nowhere chosen, a sample goes after what's there", () => {
   assert.deepEqual(freeSpot(full, 0), { track: 1, at: 2.3 });
 });
 
-test("a sample dropped below the tracks gets a track of its own, up to eight", () => {
+test("a sample dropped below the tracks gets a track of its own, however many there are", () => {
   const added = addClip(EMPTY, "a", sound(2, 120), 4, 0).groove;
   assert.deepEqual([added.tracks.length, added.clips[0].track], [5, 4]);
-  const full = { ...EMPTY, tracks: Array.from({ length: 8 }, () => EMPTY.tracks[0]) };
-  assert.deepEqual([addClip(full, "a", sound(2, 120), 8, 0).groove.tracks.length, addClip(full, "a", sound(2, 120), 8, 0).groove.clips[0].track], [8, 7]);
+  const many = { ...EMPTY, tracks: Array.from({ length: 200 }, () => EMPTY.tracks[0]) };
+  const more = addClip(many, "a", sound(2, 120), 200, 0).groove;
+  assert.deepEqual([more.tracks.length, more.clips[0].track], [201, 200]);
+  const again = read(JSON.parse(write(more)))!;
+  assert.deepEqual([again.tracks.length, again.clips[0].track, planOf(again, { a: sound(2, 120) }).mix.strips.length], [201, 200, 201]);
 });
 
 test("a sample catches on the grid, or on another one that's close", () => {
@@ -247,8 +251,69 @@ test("part of it can go round", () => {
 });
 
 test("tracks keep their names", () => {
-  const g = { ...groove(clip()), tracks: [{ volume: 1, muted: false, name: "Drums" }, { volume: 1, muted: false }] };
+  const g = { ...groove(clip()), tracks: [{ volume: 1, muted: false, name: "Drums", id: 1 }, { volume: 1, muted: false, id: 2 }] };
   assert.deepEqual(read(JSON.parse(write(g))), g);
   const odd = read({ ...g, tracks: [{ name: 5 }, { name: "  " }, { name: "x".repeat(99) }] })!;
   assert.deepEqual(odd.tracks.map((t) => t.name?.length), [undefined, undefined, 30]);
+});
+
+test("a bar can have another number of beats", () => {
+  const three = withBar(groove(clip({ at: 5, long: 2 })), 3);
+  assert.deepEqual([barOf(three), beatsLong(three), beatsShown(three), beatsMost(120, 7)], [3, 9, 24, 595]);
+  assert.deepEqual([placeName(7, 3), stepOf("bars", 3), stepOf("beats", 3)], ["Bar 3, beat 2", 3, 1]);
+  assert.equal(planOf(three, { a: sound(2, 120) }).beats, 9);
+  for (const bar of BARS) assert.equal(barOf(read(JSON.parse(write(withBar(three, bar))))!), bar);
+  assert.ok(!("bar" in withBar(three, 4)) && barOf(read({ ...EMPTY, bar: 40 })!) === 4);
+  const full = withBar(groove(clip({ at: 596, long: 4 })), 7);
+  assert.deepEqual([beatsLong(full), full.bpm], [602, 121], "it's never longer than there's time for");
+});
+
+test("a new one is as it's set in the options", () => {
+  assert.deepEqual(freshGroove({ bpm: 120, tracks: 4, looped: true, bar: 4 }), EMPTY);
+  const mine = freshGroove({ bpm: 90, tracks: 2, looped: false, bar: 3 });
+  assert.deepEqual([mine.bpm, mine.tracks.length, mine.looped, mine.bar], [90, 2, false, 3]);
+  const added = addClip(mine, "a", sound(4, 60), 0, 0, undefined, { fit: false, leads: false, once: true });
+  assert.deepEqual([added.groove.bpm, added.groove.clips[0].fit, added.groove.clips[0].once, added.groove.clips[0].long], [90, false, true, 8]);
+});
+
+test("a clip can be silent past its end", () => {
+  const long = clip({ long: 10, skip: 5 });
+  const s = sound(2, 120); // four beats
+  const once = goRound(groove(long), long, s, false);
+  assert.deepEqual([once.skip, once.once, playOf(once, s, 120).every], [1, true, 12]);
+  assert.equal(planOf(groove(once), { a: s }).parts[0].every, 12);
+  assert.deepEqual(read(JSON.parse(write(groove(once))))!.clips[0], once);
+  assert.deepEqual(goRound(groove(once), once, s, true), clip({ long: 10, skip: 1 }));
+  assert.equal(playOf(long, s, 120).every, 4);
+});
+
+test("what's under another can be trimmed, and it sounds the same", () => {
+  const g = groove(clip({ at: 0, long: 8 }), clip({ id: 2, track: 1, at: 0, long: 8 }), clip({ id: 3, track: 1, at: 1 }), clip({ id: 4, path: "b", at: 2, long: 2 }), clip({ id: 5, path: "b", at: 6, long: 4 }));
+  const sounds = { a: sound(4, 120), b: sound(1, 120) };
+  const next = trimUnder(g, [4]);
+  assert.deepEqual(next.clips.map((c) => [c.id, c.track, c.at, c.long, c.skip ?? 0]), [[1, 0, 0, 2, 0], [6, 0, 4, 2, 4], [2, 1, 0, 8, 0], [3, 1, 1, 4, 0], [4, 0, 2, 2, 0], [5, 0, 6, 4, 0]]);
+  assert.deepEqual(planOf(next, sounds), planOf(g, sounds));
+  assert.equal(trimUnder(next, [4]), next, "there's nothing more to do");
+  const under = trimUnder(groove(clip({ at: 1, long: 2 }), clip({ id: 2, long: 8 })), [2]);
+  assert.deepEqual(under.clips.map((c) => c.id), [2], "one that's all hidden goes");
+});
+
+test("both can play, with the fades and the metronome that were asked for", () => {
+  const g = withBar(groove(clip({ long: 8 }), clip({ id: 2, at: 2, long: 2 })), 3);
+  const plan = planOf(g, { a: sound(4, 120) }, { both: true, ease: 0.01, clicks: { level: 0.7, always: true, count: 1 } });
+  assert.deepEqual([plan.parts.map((p) => [p.at, p.long]), plan.ease, plan.clicks], [[[0, 8], [2, 2]], 0.01, { level: 0.7, always: true, count: 1, bar: 3 }]);
+  assert.ok(!("clicks" in planOf(g, {})) && !("ease" in planOf(g, {})));
+});
+
+test("an undo can leave how loud the tracks are alone", () => {
+  const now = { ...EMPTY, tracks: EMPTY.tracks.map((t, i) => (i === 1 ? { ...t, volume: 0.5, muted: true } : t)) };
+  const was = { ...groove(clip()), tracks: EMPTY.tracks.map((t) => ({ ...t, name: "Drums" })) };
+  const kept = keepLevels(was, now);
+  assert.deepEqual([kept.clips, kept.tracks[1]], [was.clips, { name: "Drums", volume: 0.5, muted: true, id: 2 }]);
+  const fewer = { ...was, tracks: was.tracks.slice(1) };
+  assert.deepEqual(keepLevels(fewer, now).tracks.map((t) => t.volume), [0.5, 1, 1], "it's the same track, wherever it is");
+});
+
+test("times are in minutes and seconds", () => {
+  assert.deepEqual([clock(0), clock(2.5), clock(65), clock(59.999, true), clock(65.25, true)], ["0:00", "0:02.5", "1:05", "1:00.00", "1:05.25"]);
 });

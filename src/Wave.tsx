@@ -11,14 +11,13 @@ import { clock, engine, plural, type Edit, type Rhythm } from "./engine";
 import { colourOf, type Colours } from "./look";
 import { useDrawings } from "./themed";
 import { useDoes } from "./shortcuts";
+import { settingsNow, useSettings } from "./using";
 import { beatsIn, gridLines, lengthOf, mark, move, moveBeats, nextGrid, snap, toSample, toSound, type Grid } from "./snippet";
 import { slide, type Span } from "./span";
 import { Tool } from "./Tip";
 import type { Work, Working } from "./work";
 import { useZoom, ZoomBar, ZoomButtons } from "./Zoom";
 
-/** How near an end has to be to a beat to catch on it, in pixels. */
-const CATCH = 9;
 const ARROWS = "Hold Shift to go slowly, or Ctrl to go very slowly. The left and right keys move it too, unless you’ve changed them";
 
 type Props = {
@@ -57,7 +56,9 @@ export function Wave({ work, playKey, grid, onGrid, place, colours, padOf, onCha
   const paint = cutUp ? pieces.map((p) => colourAt(padOf(p))).join() : colourAt(0);
   const { big, sizes, space } = useAreas();
   const which = big === "sampler" ? "bigWave" : "wave";
-  const [snapping, setSnapping] = useState(true);
+  const { waveCatch, cutLead, clickPlays } = useSettings();
+  const lead = cutLead / 1000;
+  const [snapping, setSnapping] = useState(() => settingsNow().waveSnap);
   const lines = useMemo(() => (rhythm ? gridLines(rhythm, grid) : []), [rhythm, grid]);
   // What the ends catch on: the lines that show, or the beats if none do.
   const beats = !snapping || !rhythm ? [] : grid === "off" ? rhythm.times : lines.map((l) => l.time);
@@ -73,7 +74,7 @@ export function Wave({ work, playKey, grid, onGrid, place, colours, padOf, onCha
   const across = (t: number) => `${((t - view.from) / long) * 100}%`;
   const inView = (t: number) => t >= view.from && t <= view.to;
   /** Zoomed in, that's only a moment, so an end can go anywhere between the beats. */
-  const reach = () => (CATCH / box.current!.clientWidth) * long;
+  const reach = () => (waveCatch / box.current!.clientWidth) * long;
   const setPart = (part: Span) => (part.from !== edit.from || part.to !== edit.to) && onChange({ edit: { ...edit, ...part } });
 
   // ---- Listening to it ----
@@ -96,8 +97,8 @@ export function Wave({ work, playKey, grid, onGrid, place, colours, padOf, onCha
     void engine.stopSample();
   };
   const cutHere = () => {
-    if (head !== null) return onCut(snap(head, beats)); // it's hard to press it exactly on the beat
-    onCut(spot === null ? -1 : snap(spot, beats, reach()));
+    if (head !== null) return onCut(snap(head, beats, undefined, lead)); // it's hard to press it exactly on the beat
+    onCut(spot === null ? -1 : snap(spot, beats, reach(), lead));
   };
   useEffect(() => {
     const press = () => (playing ? stop() : play());
@@ -148,29 +149,29 @@ export function Wave({ work, playKey, grid, onGrid, place, colours, padOf, onCha
   /** What the arrow keys move: whichever was touched last. */
   const [chosen, setChosen] = useState<Exclude<What, "mark">>("all");
   const slideBeats = (rhythm: Rhythm, first: Edit, by: number) => {
-    const moved = moveBeats(rhythm, first, by, seconds, grid === "off" ? undefined : gridLines(rhythm, grid).map((l) => l.time));
+    const moved = moveBeats(rhythm, first, by, seconds, grid === "off" ? undefined : gridLines(rhythm, grid).map((l) => l.time), lead);
     onChange({ rhythm: moved.rhythm, edit: { ...first, ...moved.part } });
   };
   const moving = (e: PointerEvent) => {
     const d = drag.current;
     if (!d || (!d.moving && Math.abs(e.clientX - d.x) < 3)) return;
     if (!d.moving) setDragging((d.moving = true));
-    if (d.what === "mark") return setPart(mark(d.began, at(e.clientX), seconds, beats, reach()));
+    if (d.what === "mark") return setPart(mark(d.began, at(e.clientX), seconds, beats, reach(), lead));
     const pace = paceOf(e);
     if (pace !== d.pace) Object.assign(d, { pace, by: 0, first: edit, rhythm });
     d.by += ((e.clientX - d.x) / box.current!.clientWidth) * long * pace;
     d.x = e.clientX;
     if (d.what === "beats") d.rhythm && slideBeats(d.rhythm, d.first, d.by);
-    else setPart(move(d.first, d.what, (d.what === "to" ? d.first.to : d.first.from) + d.by, seconds, pace === 1 ? beats : [], reach()));
+    else setPart(move(d.first, d.what, (d.what === "to" ? d.first.to : d.first.from) + d.by, seconds, pace === 1 ? beats : [], reach(), lead));
   };
   const up = () => {
     const d = drag.current;
     drag.current = null;
     setDragging(false);
-    // A click in the part that's kept plays from there.
+    // A click in the part that's kept plays from there, unless they'd rather it only moved the line.
     if (d?.what !== "mark" || d.moving || d.began <= edit.from || d.began >= edit.to) return;
     setSpot(d.began);
-    play(toSample(edit, d.began));
+    if (clickPlays) play(toSample(edit, d.began));
   };
   const cancel = () => {
     if (drag.current?.moving) onChange(drag.current.old);
@@ -184,7 +185,7 @@ export function Wave({ work, playKey, grid, onGrid, place, colours, padOf, onCha
     // From beat to beat, unless it's to go slowly.
     const steps = small ? [] : beats;
     const gap = small || (steps.length > 1 ? (steps[steps.length - 1] - steps[0]) / (steps.length - 1) : 0.05);
-    const part = move(edit, what, (what === "to" ? edit.to : edit.from) + way * gap, seconds, steps);
+    const part = move(edit, what, (what === "to" ? edit.to : edit.from) + way * gap, seconds, steps, undefined, lead);
     setPart(part);
     // The view goes along if it would be left behind.
     const [before, now] = what === "to" ? [edit.to, part.to] : [edit.from, part.from];

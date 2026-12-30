@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
     sync::{
-        atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
         mpsc::{channel, Receiver, RecvTimeoutError, Sender},
         Arc, Mutex, Weak,
     },
@@ -19,33 +19,39 @@ use std::{
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use groovebox_engine::{
     deck::{Command, Controls},
-    rack::{Change, Effects, MOST},
+    rack::{Beat, Change, Effects, MOST},
     SAMPLE_RATE,
 };
 use plughost::{
-    BlockContext, BundleScan, Catalog, Chain, ChainCanceller, ChainSlot, Error, Events, Fallback, FailureKind, HostIdentity, Layout, PluginKind,
-    PluginRef, PluginState, ProcessMode, RealtimeConfig, RealtimeEndpoint, RealtimeOutput, ScanOutcome, Scanner, SpawnOptions,
+    BlockContext, BundleScan, Catalog, Chain, ChainCanceller, ChainSlot, Error, Event, EventData, Events, Fallback, FailureKind, HostIdentity, Layout, Note, PluginKind,
+    PluginRef, PluginState, ProcessMode, Transport, RealtimeConfig, FallbackReason, RealtimeEndpoint, RealtimeOutput, ScanOutcome, Scanner, SpawnOptions,
     StatePurpose, Timeouts,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::library::Library;
+use crate::{
+    library::Library,
+    moves::{said, Hand},
+};
 
 /// How often it checks on the plugins.
-const TICK: Duration = Duration::from_millis(500);
+pub(crate) const TICK: Duration = Duration::from_millis(500);
 /// One that stops twice within this long is left out.
-const TWICE: Duration = Duration::from_secs(60);
+pub(crate) const TWICE: Duration = Duration::from_secs(60);
 /// A change in a plugin's window is saved once it's been left alone for this long.
-const SETTLED: Duration = Duration::from_millis(1500);
+pub(crate) const SETTLED: Duration = Duration::from_millis(1500);
 /// Not every plugin says when it's changed, so while one is open they're saved this often anyway.
-const ANYWAY: Duration = Duration::from_secs(10);
+pub(crate) const ANYWAY: Duration = Duration::from_secs(10);
 /// Plugins that give nothing back for this many frames in a row have stuck.
 const STUCK: u32 = 4 * SAMPLE_RATE;
 /// More than this in a row is likely a mistake.
 const ENOUGH: usize = 12;
 /// How many frames the plugins are given at a time, and how many of those they're allowed to be
 /// behind. Between them they have to cover what the sound device asks for in one go.
-const STEPS: [(usize, usize); 4] = [(256, 2), (256, 3), (512, 3), (MOST, 3)];
+pub(crate) const STEPS: Steps = [(256, 2), (256, 3), (512, 3), (MOST, 3)];
+/// The same for a synth. It's played by hand, so it's given as little as it can manage with.
+pub(crate) const QUICK: Steps = [(160, 3), (256, 3), (512, 3), (MOST, 3)];
+pub(crate) type Steps = [(usize, usize); 4];
 
 /// This process was started to run plugins, so it has to do nothing but `help`.
 pub fn is_helper() -> bool {
@@ -56,34 +62,44 @@ pub fn help() -> ExitCode {
     plughost_helper::run()
 }
 
-/// A plugin in the rack, as it's saved.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+/// A plugin in the rack, or on one of the studio's tracks, as it's saved.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-struct Kept {
-    key: u32,
-    name: String,
-    vendor: String,
-    path: PathBuf,
+pub struct Kept {
+    pub key: u32,
+    pub name: String,
+    pub vendor: String,
+    pub path: PathBuf,
     /// What it's called inside its file, as one file can hold several.
-    id: String,
-    on: bool,
+    pub id: String,
+    pub on: bool,
+    /// It plays notes, and isn't given any sound.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub synth: bool,
     /// Its own settings, which only it understands.
-    state: String,
+    pub state: String,
     /// Why it was left out, if it was.
-    trouble: String,
+    pub trouble: String,
 }
 
 impl Kept {
-    fn slot(&self) -> ChainSlot {
+    pub(crate) fn slot(&self) -> ChainSlot {
         let clap = self.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("clap"));
         let plugin = if clap { PluginRef::clap(&self.path, &self.id) } else { PluginRef::vst3(&self.path, &self.id) };
         let slot = ChainSlot::new(plugin).with_host_bypass(!self.on);
-        let state = BASE64.decode(&self.state).ok().filter(|s| !s.is_empty()).and_then(|s| PluginState::from_bytes(&s).ok());
-        match state {
+        match read_state(&self.state) {
             Some(state) => slot.with_state(state),
             None => slot,
         }
     }
+}
+
+pub(crate) fn read_state(text: &str) -> Option<PluginState> {
+    BASE64.decode(said(text)).ok().filter(|s| !s.is_empty()).and_then(|s| PluginState::from_bytes(&s).ok())
+}
+
+pub(crate) fn write_state(state: &PluginState) -> String {
+    BASE64.encode(state.to_bytes())
 }
 
 /// A rack the user saved under a name.
@@ -118,6 +134,8 @@ pub struct Found {
     pub added: u64,
     pub path: PathBuf,
     pub id: String,
+    /// It plays notes, so it's only for the studio.
+    pub synth: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -235,6 +253,7 @@ impl Rack {
             missed: 0,
             slow: 0,
             dry: Arc::default(),
+            late: Arc::default(),
             stopped: HashMap::new(),
             closing: false,
         };
@@ -275,16 +294,16 @@ impl Rack {
     }
 }
 
-fn host() -> HostIdentity {
+pub(crate) fn host() -> HostIdentity {
     HostIdentity::new("Sparkys Groovebox", "Sparkys Groovebox", env!("CARGO_PKG_VERSION"))
 }
 
-fn helper() -> Result<PathBuf, Error> {
+pub(crate) fn helper() -> Result<PathBuf, Error> {
     std::env::current_exe().map_err(Error::HelperStart)
 }
 
 /// The plugin that was to blame, if that's known.
-fn slot_of(error: &Error) -> Option<usize> {
+pub(crate) fn slot_of(error: &Error) -> Option<usize> {
     match error {
         Error::Crashed { slot, .. } | Error::TimedOut { slot } | Error::Cancelled { slot } | Error::Operation { slot, .. } | Error::Input { slot, .. } => *slot,
         _ => None,
@@ -292,11 +311,11 @@ fn slot_of(error: &Error) -> Option<usize> {
 }
 
 /// The plugins' process is no use after this.
-fn is_over(error: &Error) -> bool {
+pub(crate) fn is_over(error: &Error) -> bool {
     matches!(error, Error::HelperStart(_) | Error::Handshake | Error::ProtocolVersion { .. } | Error::Crashed { .. } | Error::TimedOut { .. } | Error::Cancelled { .. } | Error::Protocol)
 }
 
-fn in_plain_words(error: &Error) -> &'static str {
+pub(crate) fn in_plain_words(error: &Error) -> &'static str {
     match error.kind() {
         FailureKind::Crashed => "It stopped working while it was opening.",
         FailureKind::TimedOut | FailureKind::Cancelled => "It took too long to open.",
@@ -307,12 +326,91 @@ fn in_plain_words(error: &Error) -> &'static str {
 }
 
 /// The sound thread's way to the plugins.
-struct Way {
+pub(crate) struct Way {
     endpoint: RealtimeEndpoint,
     size: usize,
+    late: Arc<AtomicU32>,
     dry: Arc<AtomicU32>,
-    none: Events,
+    beat: Option<Beat>,
+    /// The notes that go with the next block.
+    notes: Events,
     made: Events,
+    hands: Option<Hands>,
+    /// It goes on even if no keys are down, as its own window is open and has keys too.
+    awake: Option<Arc<AtomicBool>>,
+    /// Turns the knobs that something moves.
+    hand: Option<Hand>,
+}
+
+/// Which keys of a synth are down, with a bit for each.
+struct Hands {
+    down: u128,
+    /// Those that were pressed since the last block.
+    fresh: u128,
+    /// Those that were let go of before that was over. A note has to last for a block, or some synths don't play it.
+    soon: u128,
+    /// Those that the plugins may have wrong. After a long wait they start again, and don't hear of what was pressed or
+    /// let go of meanwhile, so a note could go missing, or never end.
+    lost: u128,
+    /// All that something was said about in this block.
+    said: u128,
+    /// The plugins have only just started. If they were going before, they've forgotten what's down.
+    begins: bool,
+    /// How hard each was pressed.
+    loud: [f32; 128],
+}
+
+impl Hands {
+    /// Another block has gone, and the plugins got it or they didn't. This is what to tell them in the next.
+    fn next(&mut self, got: bool, notes: &mut Events) {
+        notes.clear();
+        let (soon, said) = (std::mem::take(&mut self.soon), std::mem::take(&mut self.said));
+        self.fresh = 0;
+        if !got {
+            self.lost |= self.down | soon | said;
+            return;
+        }
+        let lost = std::mem::take(&mut self.lost);
+        each(soon | lost, |key| _ = press(notes, key, 0.0));
+        each(lost & self.down, |key| _ = press(notes, key, self.loud[usize::from(key)]));
+        (self.said, self.fresh) = (soon | lost, lost & self.down);
+    }
+}
+
+fn each(mut keys: u128, mut act: impl FnMut(u8)) {
+    while keys != 0 {
+        act(keys.trailing_zeros() as u8);
+        keys &= keys - 1;
+    }
+}
+
+impl Way {
+    /// With `plays`, the first of the plugins is a synth.
+    pub(crate) fn new(endpoint: RealtimeEndpoint, size: usize, late: Arc<AtomicU32>, dry: Arc<AtomicU32>, plays: bool) -> Self {
+        Self { endpoint, size, late, dry, beat: None, notes: Events::for_block(), made: Events::for_block(), hands: plays.then(|| Hands { down: 0, fresh: 0, soon: 0, lost: 0, said: 0, begins: true, loud: [0.0; 128] }), awake: None, hand: None }
+    }
+
+    pub(crate) fn while_awake(self, awake: Arc<AtomicBool>) -> Self {
+        Self { awake: Some(awake), ..self }
+    }
+
+    pub(crate) fn moved_by(self, hand: Hand) -> Self {
+        Self { hand: Some(hand), ..self }
+    }
+}
+
+fn press(notes: &mut Events, key: u8, loud: f32) -> bool {
+    let note = Note::new(0, key, f64::from(loud));
+    notes.push_within_capacity(Event::new(0, if loud > 0.0 { EventData::NoteOn(note) } else { EventData::NoteOff(note) }))
+}
+
+/// What plugins are told about the sound they're given.
+pub(crate) fn context(size: usize, beat: Option<Beat>) -> BlockContext {
+    let plain = BlockContext::new(size);
+    let Some(Beat { at, tempo, playing, .. }) = beat else { return plain };
+    let mut place = Transport::new((at * 60.0 / tempo * f64::from(SAMPLE_RATE)).round() as i64, playing);
+    (place.beat_position, place.tempo) = (Some(at), Some(tempo));
+    plain.with_transport(place)
 }
 
 impl Effects for Way {
@@ -320,9 +418,38 @@ impl Effects for Way {
         self.size
     }
 
+    fn late(&self) -> usize {
+        self.late.load(Relaxed) as usize
+    }
+
+    fn place(&mut self, beat: Beat) {
+        self.beat = Some(beat);
+    }
+
     fn run(&mut self, sound: [&[f32]; 2], [left, right]: [&mut [f32]; 2]) -> bool {
-        let played = match self.endpoint.process_audio_f32(&BlockContext::new(self.size), &sound, &mut [&mut *left, &mut *right], &[], &self.none, &mut self.made) {
+        let into: &[&[f32]] = if self.hands.is_some() { &[] } else { &sound };
+        let points = self.hand.as_mut().map_or(&[][..], |hand| hand.next(self.size, self.beat));
+        let result = self.endpoint.process_audio_f32(&context(self.size, self.beat), into, &mut [&mut *left, &mut *right], points, &self.notes, &mut self.made);
+        if let Some(hand) = &mut self.hand {
+            hand.went(matches!(result, Ok(RealtimeOutput::Processed)), result.is_err());
+        }
+        if let Some(hands) = &mut self.hands {
+            let begins = matches!(result, Ok(RealtimeOutput::Fallback(FallbackReason::Priming)));
+            if begins && !hands.begins {
+                hands.lost |= hands.down;
+            }
+            hands.begins = begins;
+            // One that's only late still gets there.
+            let got = matches!(result, Ok(RealtimeOutput::Processed | RealtimeOutput::Fallback(FallbackReason::Missed | FallbackReason::Priming)));
+            hands.next(got, &mut self.notes);
+        }
+        let played = match result {
             Ok(played) => played == RealtimeOutput::Processed,
+            Err(_) if self.hands.is_some() => {
+                left.fill(0.0);
+                right.fill(0.0);
+                false
+            }
             Err(_) => {
                 left.copy_from_slice(sound[0]);
                 right.copy_from_slice(sound[1]);
@@ -332,12 +459,47 @@ impl Effects for Way {
         self.dry.store(if played { 0 } else { self.dry.load(Relaxed).saturating_add(self.size as u32) }, Relaxed);
         played
     }
+
+    fn plays(&self) -> bool {
+        self.hands.is_some()
+    }
+
+    fn note(&mut self, key: u8, loud: f32) {
+        let Some(hands) = &mut self.hands else { return };
+        let key = key.min(127);
+        let bit = 1u128 << key;
+        hands.said |= bit;
+        if loud > 0.0 {
+            if (hands.down | hands.soon) & bit != 0 && !press(&mut self.notes, key, 0.0) {
+                return;
+            }
+            hands.soon &= !bit;
+            if press(&mut self.notes, key, loud.min(1.0)) {
+                (hands.down, hands.fresh) = (hands.down | bit, hands.fresh | bit);
+                hands.loud[usize::from(key)] = loud.min(1.0);
+            }
+        } else if hands.down & bit != 0 {
+            hands.down &= !bit;
+            // If there's no room for it now there will be in the next one.
+            if hands.fresh & bit != 0 || !press(&mut self.notes, key, 0.0) {
+                hands.soon |= bit;
+            }
+        }
+    }
+
+    fn hands_off(&mut self) {
+        each(self.hands.as_ref().map_or(0, |h| h.down), |key| self.note(key, 0.0));
+    }
+
+    fn held(&self) -> bool {
+        self.hands.as_ref().is_some_and(|h| h.down != 0 || self.awake.as_ref().is_some_and(|a| a.load(Relaxed)))
+    }
 }
 
 /// Closes plugins that have stuck, as the worker may be waiting for an answer from them that won't
 /// come. It has to be allowed to wait, as they can't answer while they have a question of their own
 /// on the screen, but they still change the sound then. This ends when `dry` has gone.
-fn watch(dry: Weak<AtomicU32>, canceller: ChainCanceller) {
+pub(crate) fn watch(dry: Weak<AtomicU32>, canceller: ChainCanceller) {
     while let Some(dry) = dry.upgrade() {
         if dry.load(Relaxed) > STUCK {
             return canceller.cancel();
@@ -345,6 +507,18 @@ fn watch(dry: Weak<AtomicU32>, canceller: ChainCanceller) {
         drop(dry);
         thread::sleep(TICK);
     }
+}
+
+/// How many frames late the sound comes out of them, with this one of `STEPS`.
+pub(crate) fn late(step: usize, chain: &Chain) -> u32 {
+    let (size, behind) = STEPS[step];
+    (size * (behind + 1)) as u32 + chain.latency() as u32
+}
+
+/// The same with a synth, which doesn't wait until there's enough sound to give it.
+pub(crate) fn late_synth(step: usize, chain: &Chain) -> u32 {
+    let (size, behind) = QUICK[step];
+    (size * behind) as u32 + chain.latency() as u32
 }
 
 struct Worker {
@@ -372,6 +546,8 @@ struct Worker {
     slow: u32,
     /// How many frames have played since they last gave any back.
     dry: Arc<AtomicU32>,
+    /// How many frames late their sound is.
+    late: Arc<AtomicU32>,
     /// When each plugin last stopped by itself. 0 is for when it isn't known which one it was.
     stopped: HashMap<u32, Instant>,
     closing: bool,
@@ -409,10 +585,7 @@ impl Worker {
 
     fn show(&self, busy: bool) {
         let delay = match &self.chain {
-            Some(chain) => {
-                let (size, behind) = STEPS[self.step];
-                (size * (behind + 1) + chain.latency() as usize) as f32 * 1000.0 / SAMPLE_RATE as f32
-            }
+            Some(chain) => late(self.step, chain) as f32 * 1000.0 / SAMPLE_RATE as f32,
             None => 0.0,
         };
         let plugins = self.choice.plugins.iter().map(|p| Plugin { key: p.key, name: p.name.clone(), vendor: p.vendor.clone(), on: p.on, trouble: p.trouble.clone() }).collect();
@@ -455,7 +628,7 @@ impl Worker {
                 if self.choice.plugins.len() >= ENOUGH {
                     return self.say(format!("{ENOUGH} effects is the most that can be used at once."));
                 }
-                let found = self.shared.shown.lock().unwrap().found.iter().find(|f| f.path == path && f.id == id).cloned();
+                let found = self.shared.shown.lock().unwrap().found.iter().find(|f| f.path == path && f.id == id && !f.synth).cloned();
                 let Some(Found { name, vendor, path, id, .. }) = found else { return };
                 let key = self.next_key();
                 self.choice.plugins.push(Kept { key, name, vendor, path, id, on: true, ..Kept::default() });
@@ -642,7 +815,7 @@ impl Worker {
         }
         let chain = self.chain.as_mut().expect("there's at least one plugin");
         let asked = self.controls.asked.load(Relaxed) as usize;
-        self.step = self.step.max(step_for(asked));
+        self.step = self.step.max(step_for(&STEPS, asked));
         let (size, behind) = STEPS[self.step];
         let endpoint = (|| {
             let stereo = vec![Layout::Stereo; self.loaded.len()];
@@ -656,7 +829,8 @@ impl Worker {
         .map_err(|e: Error| (slot_of(&e).and_then(|slot| self.loaded.get(slot).copied()), e))?;
         let (old, gone) = channel();
         self.dry.store(0, Relaxed);
-        let way = Way { endpoint, size, dry: self.dry.clone(), none: Events::new(), made: Events::for_block() };
+        self.late = Arc::new(AtomicU32::new(late(self.step, chain))); // the old plugins still have theirs
+        let way = Way::new(endpoint, size, self.late.clone(), self.dry.clone(), false);
         let _ = self.commands.send(Command::Effects(Change { to: Some(Box::new(way)), old }));
         let _ = gone.recv_timeout(Duration::from_secs(1));
         Ok(())
@@ -676,6 +850,7 @@ impl Worker {
         }
         if status.resync || status.latency_changed {
             let result = chain.resync_realtime();
+            self.late.store(late(self.step, chain), Relaxed);
             self.check(result);
         } else if status.restart_required {
             if let Some(changes) = Some(chain.take_changes()).and_then(|r| self.check(r)) {
@@ -689,7 +864,7 @@ impl Worker {
         // It's late a lot, or the sound device has started to ask for more at a time.
         let late = status.missed.saturating_sub(self.missed);
         self.missed = status.missed;
-        let short = step_for(self.controls.asked.load(Relaxed) as usize) > self.step;
+        let short = step_for(&STEPS, self.controls.asked.load(Relaxed) as usize) > self.step;
         self.slow = if late > 20 || short { self.slow + 1 } else { 0 };
         if self.slow > 2 {
             if self.step + 1 < STEPS.len() {
@@ -735,7 +910,7 @@ impl Worker {
             let Some(chain) = &mut self.chain else { return };
             let result = chain.save_state(slot, StatePurpose::Project);
             let Some(state) = self.check(result) else { continue };
-            let state = BASE64.encode(state.to_bytes());
+            let state = write_state(&state);
             if let Some(plugin) = self.find(key).filter(|p| p.state != state) {
                 plugin.state = state;
                 changed = true;
@@ -810,12 +985,12 @@ impl Worker {
     }
 }
 
-/// The first of `STEPS` that covers what the sound device asks for in one go.
-fn step_for(asked: usize) -> usize {
-    STEPS.iter().position(|(size, behind)| size * behind >= asked).unwrap_or(STEPS.len() - 1)
+/// The first of these that covers what the sound device asks for in one go.
+pub(crate) fn step_for(steps: &Steps, asked: usize) -> usize {
+    steps.iter().position(|(size, behind)| size * behind >= asked).unwrap_or(steps.len() - 1)
 }
 
-/// The ones that change sound, as instruments need notes to play.
+/// The ones that change sound, and the synths.
 fn effects_in(catalog: &Catalog) -> Vec<Found> {
     let mut all = Vec::new();
     catalog.bundles.iter().for_each(|bundle| add_effects(&mut all, bundle));
@@ -827,8 +1002,9 @@ fn add_effects(all: &mut Vec<Found>, bundle: &BundleScan) {
     let added = added.and_then(|at| at.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
     for (plugin, info) in bundle.plugins() {
         let id = plugin.id().class_id().as_str().to_string();
-        if matches!(info.kind, PluginKind::Effect | PluginKind::MusicEffect) && !all.iter().any(|f| f.id == id) {
-            all.push(Found { name: info.name.clone(), vendor: info.vendor.clone(), kinds: info.categories.clone(), added, path: bundle.path.clone(), id });
+        let synth = info.kind == PluginKind::Instrument;
+        if (synth || matches!(info.kind, PluginKind::Effect | PluginKind::MusicEffect)) && !all.iter().any(|f| f.id == id) {
+            all.push(Found { name: info.name.clone(), vendor: info.vendor.clone(), kinds: info.categories.clone(), added, path: bundle.path.clone(), id, synth });
         }
     }
 }
@@ -847,9 +1023,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keys_are_put_right_after_the_plugins_started_again() {
+        let mut notes = Events::for_block();
+        let mut hands = Hands { down: 0b0110, fresh: 0, soon: 0, lost: 0, said: 0b1100, begins: true, loud: [0.5; 128] };
+        let told = |notes: &Events| notes.iter().map(|e| match &e.data { EventData::NoteOn(n) => (n.key, true), EventData::NoteOff(n) => (n.key, false), _ => panic!() }).collect::<Vec<_>>();
+        // 1 was down already, 2 was just pressed, and 3 was just let go of.
+        hands.next(false, &mut notes);
+        assert!(told(&notes).is_empty());
+        // 1 is let go of while they still aren't listening.
+        hands.down = 0b0100;
+        hands.next(false, &mut notes);
+        assert!(told(&notes).is_empty());
+        hands.next(true, &mut notes);
+        assert_eq!(told(&notes), [(1, false), (2, false), (3, false), (2, true)]);
+        // If that didn't get there either, it's said again.
+        hands.next(false, &mut notes);
+        hands.next(true, &mut notes);
+        assert_eq!(told(&notes), [(1, false), (2, false), (3, false), (2, true)]);
+        hands.next(true, &mut notes);
+        assert!(told(&notes).is_empty() && hands.lost == 0);
+    }
+
+    #[test]
     fn plugins_get_enough_time_for_the_sound_device() {
-        assert_eq!([0, 441, 512, 513, 882, 2048, 9000].map(step_for), [0, 0, 0, 1, 2, 3, 3]);
-        assert!(STEPS.iter().all(|(size, _)| *size <= MOST));
+        assert_eq!([0, 441, 512, 513, 882, 2048, 9000].map(|asked| step_for(&STEPS, asked)), [0, 0, 0, 1, 2, 3, 3]);
+        assert_eq!([0, 441, 481, 882, 9000].map(|asked| step_for(&QUICK, asked)), [0, 0, 1, 2, 3]);
+        assert!(STEPS.iter().chain(&QUICK).all(|(size, _)| *size <= MOST));
     }
 
     #[test]

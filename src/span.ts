@@ -21,6 +21,13 @@ export function closer(view: Span, total: number, by: number, at: number, shorte
 
 export const slide = (view: Span, total: number, by: number) => fit({ from: view.from + by, to: view.to + by }, total);
 
+/** Keeps the music in the middle, but not if the user is looking somewhere else. */
+export function glide(view: Span, total: number, before: number, now: number): Span | null {
+  if (before < view.from || before > view.to) return view;
+  const half = (view.to - view.from) / 2;
+  return fit({ from: now - half, to: now + half }, total);
+}
+
 /** Turns to the next page when the music gets to the edge, but not if the user is looking somewhere else. */
 export function follow(view: Span, total: number, before: number, now: number): Span | null {
   const inside = (t: number) => t >= view.from && t <= view.to;

@@ -18,6 +18,7 @@ const names = (groups: ReturnType<typeof sortOut>) => groups.map((g) => `${g.hea
 test("plugins go under the type they say they are, in either format's words", () => {
   assert.equal(typeOf({ kinds: ["audio-effect", "stereo", "compressor"] }), "Dynamics");
   assert.equal(typeOf({ kinds: ["Fx", "Pitch Shift"] }), "Pitch");
+  assert.deepEqual([["Instrument", "Synth"], ["Instrument"], ["Instrument", "Drum"], ["instrument", "sampler"]].map((kinds) => typeOf({ kinds })), ["Synths", "Synths", "Drums", "Samplers"]);
   assert.equal(typeOf({ kinds: [] }), "Other");
   assert.deepEqual(names(sortOut(found, all, { by: "type", flipped: false })), ["Delay, reverb and space: Echo", "Dynamics: Squash", "EQ: Band 2, Band 10", "Other: Mystery"]);
 });

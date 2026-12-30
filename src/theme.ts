@@ -221,6 +221,7 @@ export function drawingsOf(theme: Theme) {
     played: c.wave,
     ahead: dark ? mix(deep(c.wave, 0.3), c.ground, 0.78) : mix(c.wave, c.ground, 0.6),
     next: c.second,
+    nextAhead: dark ? mix(deep(c.second, 0.3), c.ground, 0.78) : mix(c.second, c.ground, 0.6),
     mixOut: mix(c.top, c.wave, 0.2),
     mixIn: mix(c.top, c.second, 0.2),
     decks: [bands(c.wave), bands(c.second)],

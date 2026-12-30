@@ -5,7 +5,8 @@ import { Icon, type IconName } from "./icons";
 import type { Controls } from "./look";
 import type { Grid } from "./snippet";
 import { tip } from "./Tip";
-import { notch, useTurn } from "./turning";
+import { dragged, howToDrag, notch, useTurn } from "./turning";
+import { settingsNow, useSettings } from "./using";
 
 /** How much a grab can take, in seconds. */
 const LENGTHS = [30, 45, 60, 90, 120];
@@ -42,7 +43,7 @@ export function GridChoice({ value, name: label = "Lines on samples", onChange }
 }
 
 /** With Shift or Ctrl held, things follow the mouse slowly or very slowly. */
-export const paceOf = (e: { ctrlKey: boolean; shiftKey: boolean }) => (e.ctrlKey ? 0.04 : e.shiftKey ? 0.2 : 1);
+export const paceOf = (e: { ctrlKey: boolean; shiftKey: boolean }) => (e.ctrlKey ? settingsNow().ctrlPace : e.shiftKey ? settingsNow().shiftPace : 1);
 
 export const percent = (x: number) => `${Math.round(x * 100)}%`;
 export const time = (x: number) => (x < 1 ? `${Math.round(x * 1000)} ms` : `${x.toFixed(2)} s`);
@@ -92,9 +93,6 @@ type DialProps = {
   onChange: (x: number) => void;
 };
 
-/** How far a knob is dragged from one end to the other, in pixels. */
-const TRAVEL = 160;
-
 /** A slider or a knob that says what it's set to. */
 export function Dial({ name, icon, label = name, value, min = 0, max, step, plain, bend = 1, show, hint, off, onChange }: DialProps) {
   const knob = useContext(ControlsContext) === "knobs";
@@ -105,14 +103,15 @@ export function Dial({ name, icon, label = name, value, min = 0, max, step, plai
     if (to !== value) onChange(to);
   };
   const place = placeOf(value);
-  const drag = useRef<{ y: number; place: number } | null>(null);
-  const about = [hint, "Double-click to put it back."].filter(Boolean).join(". ");
+  const drag = useRef<{ x: number; y: number; place: number } | null>(null);
+  const settings = useSettings();
+  const about = [hint, settings.doubleBack && "Double-click to put it back."].filter(Boolean).join(". ");
   /** Moves it along by a part of its length, and always by one step at least. */
   const nudge = (way: number, by: number) => {
     const moved = valueAt(place + way * by);
     set((moved - value) * way > 0 ? moved : value + way * step);
   };
-  const box = useTurn<HTMLDivElement & HTMLLabelElement>(off ? null : (way, slow) => nudge(way, notch((max - min) / step, slow)));
+  const box = useTurn<HTMLDivElement & HTMLLabelElement>(off ? null : (way, slow) => nudge(way, notch((max - min) / step, slow) * settings.wheelSize));
   if (!knob) {
     return (
       <label ref={box} className={off ? "slide off" : "slide"} {...tip(label, about)}>
@@ -138,7 +137,7 @@ export function Dial({ name, icon, label = name, value, min = 0, max, step, plai
   const point = (degrees: number, r: number) => `${(r * Math.sin((degrees * Math.PI) / 180)).toFixed(2)} ${(-r * Math.cos((degrees * Math.PI) / 180)).toFixed(2)}`;
   const arc = (from: number, to: number) => `M${point(from, 17)}A17 17 0 ${to - from > 180 ? 1 : 0} 1 ${point(to, 17)}`;
   return (
-    <div ref={box} className={off ? "dial off" : "dial"} {...tip(label, `Drag it up or down, or use the mouse wheel. ${about}`)}>
+    <div ref={box} className={off ? "dial off" : "dial"} {...tip(label, `${howToDrag(settings)}${settings.wheelTurns ? ", or use the mouse wheel" : ""}. ${about}`)}>
       <span>{icon ? <Icon name={icon} /> : name}</span>
       <div
         className="knob"
@@ -154,13 +153,13 @@ export function Dial({ name, icon, label = name, value, min = 0, max, step, plai
         onPointerDown={(e) => {
           if (e.button !== 0 || off) return;
           e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current = { y: e.clientY, place };
+          drag.current = { x: e.clientX, y: e.clientY, place };
         }}
         onPointerMove={(e) => {
           const d = drag.current;
           if (!d) return;
-          d.place = Math.max(0, Math.min(1, d.place + ((d.y - e.clientY) / TRAVEL) * paceOf(e)));
-          d.y = e.clientY;
+          d.place = Math.max(0, Math.min(1, d.place + dragged({ x: e.clientX, y: e.clientY }, d, e.currentTarget.getBoundingClientRect(), settings) * paceOf(e)));
+          [d.x, d.y] = [e.clientX, e.clientY];
           set(valueAt(d.place));
         }}
         onLostPointerCapture={() => (drag.current = null)}

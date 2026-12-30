@@ -7,8 +7,10 @@ pub mod copies;
 pub mod dj;
 pub mod files;
 pub mod finder;
+pub mod inserts;
 pub mod library;
 pub mod listen;
+pub mod moves;
 pub mod rack;
 pub mod sampler;
 pub mod sound;
@@ -24,6 +26,10 @@ pub enum News {
     Now,
     /// These songs' details changed.
     Songs(Vec<i64>),
+    /// These songs aren't in the library any more.
+    Gone(Vec<i64>),
+    /// This many files in a folder were left out, as they were shorter than this many seconds.
+    Short { count: usize, seconds: f64 },
     /// Songs or lists were added or taken away.
     Library,
     /// How far the beat finder has got, and the song it's on.

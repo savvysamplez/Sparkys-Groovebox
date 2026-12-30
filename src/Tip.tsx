@@ -4,8 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type Poi
 import type { ActionId } from "./actions";
 import { Icon, type IconName } from "./icons";
 import { keyOf } from "./shortcuts";
+import { settingsNow } from "./using";
 
-const WAIT = 300;
 /** For this long after one has gone, the next comes at once, as when moving along a row. */
 const SOON = 400;
 
@@ -43,9 +43,9 @@ export function Tips() {
       setShown(null);
     };
     const show = () => {
-      if (!on?.isConnected) return;
+      if (!on?.isConnected || !settingsNow().tips) return;
       showing = true;
-      setShown({ on, name: on.dataset.tip!, hint: on.dataset.hint, keys: on.dataset.does && keyOf(on.dataset.does as ActionId) });
+      setShown({ on, name: on.dataset.tip!, hint: on.dataset.hint, keys: on.dataset.does && settingsNow().tipKeys ? keyOf(on.dataset.does as ActionId) : undefined });
     };
     const find = (e: Event) => (e.target instanceof Element ? e.target.closest<HTMLElement>("[data-tip]") : null);
     /** Nothing happens if it's the same one, so one that was pressed stays quiet until the mouse has left it. */
@@ -53,7 +53,7 @@ export function Tips() {
       if (next === on) return;
       hide();
       on = next;
-      if (next && !quiet) timer = window.setTimeout(show, performance.now() - went < SOON ? 0 : WAIT);
+      if (next && !quiet) timer = window.setTimeout(show, performance.now() - went < SOON ? 0 : settingsNow().tipWait * 1000);
     };
     const over = (e: PointerEvent) => e.pointerType !== "touch" && point(find(e), e.buttons !== 0);
     const focus = (e: FocusEvent) => (e.target as Element).matches(":focus-visible") && point(find(e));

@@ -6,8 +6,10 @@ pub mod booth;
 pub mod cable;
 pub mod chop;
 pub mod deck;
+pub mod console;
 pub mod decode;
 pub mod dsp;
+pub mod ears;
 pub mod eq;
 pub mod grab;
 pub mod heard;
@@ -18,6 +20,7 @@ mod rarer;
 pub mod score;
 pub mod snippet;
 pub mod song;
+pub mod wires;
 #[cfg(windows)]
 mod windows_media;
 

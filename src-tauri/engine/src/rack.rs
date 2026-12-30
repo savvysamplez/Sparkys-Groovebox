@@ -7,16 +7,53 @@ use crate::{Frame, SAMPLE_RATE};
 
 /// The most frames that plugins can be given at a time.
 pub const MOST: usize = 1024;
+/// The longest that other sound can be held back to stay in time with theirs, which is a second.
+const LATEST: usize = SAMPLE_RATE as usize;
 /// Going to the plugins' sound and back fades over about this long.
 const FOLLOW: f32 = 1.0 / (0.01 * SAMPLE_RATE as f32);
+
+/// Where the music has got to, for plugins that keep in time with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Beat {
+    /// Counted from the start.
+    pub at: f64,
+    /// How many go by in a minute.
+    pub tempo: f64,
+    pub playing: bool,
+    /// The same as `at`, in beats, but it goes on from there while nothing plays.
+    pub run: f64,
+    /// How long there's been sound, in seconds. It goes on whatever the music does.
+    pub clock: f64,
+}
 
 /// The way to the plugins.
 pub trait Effects: Send {
     /// How many frames they're given at a time, which never changes.
     fn size(&self) -> usize;
+    /// How many frames late their sound comes out in all, which can change.
+    fn late(&self) -> usize;
     /// Gives them `sound`, and fills `out` with what's ready from earlier. Returns whether it's from
     /// the plugins. If they're late it has to be the plain sound, just as late as theirs would be.
     fn run(&mut self, sound: [&[f32]; 2], out: [&mut [f32]; 2]) -> bool;
+    /// Where the first frame they're given next is.
+    fn place(&mut self, _beat: Beat) {}
+    /// It can wait for them, as nobody is listening, so there's always sound from them.
+    fn sure(&self) -> bool {
+        false
+    }
+    /// The first of them is a synth, which makes its own sound from notes. It has nothing to wait for, and
+    /// what's on its track goes beside it.
+    fn plays(&self) -> bool {
+        false
+    }
+    /// Presses a key, from 0 to 127, or lets go of it if `loud` is 0. It's played with the next frames they're given.
+    fn note(&mut self, _key: u8, _loud: f32) {}
+    /// Lets go of all the keys.
+    fn hands_off(&mut self) {}
+    /// Whether any key is down.
+    fn held(&self) -> bool {
+        false
+    }
 }
 
 /// Plugins to change to, or none, and where to send the old ones, as they take time to let go of.
@@ -31,6 +68,9 @@ pub struct Rack {
     sound: [Vec<f32>; 2],
     back: [Vec<f32>; 2],
     at: usize,
+    /// The last second of what goes round the plugins, and where in it the next frame goes.
+    beside: Vec<Frame>,
+    along: usize,
     /// The plugins have started to give sound back.
     ready: bool,
     /// How much of the plugins' sound is heard, from 0 to 1.
@@ -40,7 +80,7 @@ pub struct Rack {
 impl Default for Rack {
     fn default() -> Self {
         let empty = || [vec![0.0; MOST], vec![0.0; MOST]];
-        Self { effects: None, change: None, sound: empty(), back: empty(), at: 0, ready: false, mix: 0.0 }
+        Self { effects: None, change: None, sound: empty(), back: empty(), at: 0, beside: vec![[0.0; 2]; LATEST], along: 0, ready: false, mix: 0.0 }
     }
 }
 
@@ -91,6 +131,16 @@ impl Rack {
         let back = back.map(|s| if s.is_finite() { s } else { 0.0 });
         std::array::from_fn(|i| frame[i] + (back[i] - frame[i]) * self.mix)
     }
+
+    /// Sound that the plugins don't change, held back as much as what they do, so the two stay in time. Call it
+    /// after `next`, for every frame.
+    pub fn beside(&mut self, frame: Frame) -> Frame {
+        self.beside[self.along] = frame;
+        let late = self.effects.as_ref().map_or(0, |e| e.late()).min(LATEST - 1);
+        let held = self.beside[(self.along + LATEST - late) % LATEST];
+        self.along = (self.along + 1) % LATEST;
+        std::array::from_fn(|i| frame[i] + (held[i] - frame[i]) * self.mix)
+    }
 }
 
 #[cfg(test)]
@@ -109,6 +159,9 @@ mod tests {
     impl Effects for Half {
         fn size(&self) -> usize {
             self.size
+        }
+        fn late(&self) -> usize {
+            self.size * 2
         }
         fn run(&mut self, sound: [&[f32]; 2], out: [&mut [f32]; 2]) -> bool {
             for ((held, sound), out) in self.held.iter_mut().zip(sound).zip(out) {
@@ -160,6 +213,27 @@ mod tests {
         rack.change(Change { to: None, old: send });
         assert_eq!(run(&mut rack, true), 1.0);
         assert!(old.try_recv().unwrap().is_some() && !rack.active());
+    }
+
+    #[test]
+    fn what_goes_round_the_plugins_stays_in_time_and_is_not_changed() {
+        let (mut rack, (send, _old)) = (Rack::default(), channel());
+        let click = |i: usize| if i % 5000 == 0 { [0.8, 0.8] } else { [0.0; 2] };
+        for i in 0..10_000 {
+            rack.next(click(i), true);
+            assert_eq!(rack.beside(click(i)), click(i), "nothing is late without plugins");
+        }
+        rack.change(Change { to: half(256, false), old: send });
+        let mut clicks = 0;
+        for i in 0..60_000 {
+            let (music, pad) = (rack.next(click(i), true), rack.beside(click(i)));
+            if i > 20_000 && pad[0] > 0.1 {
+                clicks += 1;
+                assert_eq!(i % 5000, 512);
+                assert!((pad[0] - 0.8).abs() < 1e-3 && (music[0] - 0.4).abs() < 1e-3, "{pad:?} {music:?}");
+            }
+        }
+        assert_eq!(clicks, 8);
     }
 
     #[test]

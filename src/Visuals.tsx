@@ -7,6 +7,7 @@ import { useShow } from "./useShow";
 import type { Showing } from "./VisualsWindow";
 import { keyName } from "./actions";
 import { find, isBrowsers } from "./shortcuts";
+import { settingsNow, useSettings } from "./using";
 import { WindowBar } from "./WindowBar";
 
 /** How long each visual can stay, in seconds. 0 is until the song changes. */
@@ -16,6 +17,7 @@ type Props = Showing & {
   now: Now;
   onWatch: (watch: Watch) => void;
   onNames: (on: boolean) => void;
+  onLike: (id: string, on: boolean) => void;
   onStay: (stay: number) => void;
   onMake: () => void;
   onAdd: () => void;
@@ -26,10 +28,11 @@ type Props = Showing & {
   say: (text: string) => void;
 };
 
-export function Visuals({ now, mine, source, watch, choices, names, stay, onWatch, onNames, onStay, onMake, onAdd, canForget, onForget, onToggle, onClose, onTrouble, say }: Props) {
+export function Visuals({ now, mine, source, watch, choices, liked, names, stay, onWatch, onNames, onLike, onStay, onMake, onAdd, canForget, onForget, onToggle, onClose, onTrouble, say }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const screen = useRef<HTMLDivElement>(null);
   const show = useShow(canvas, say, onTrouble);
+  const s = useSettings();
   const [hold, setHold] = useState(false);
   const [full, setFull] = useState(false);
   const [awake, setAwake] = useState(true);
@@ -38,53 +41,71 @@ export function Visuals({ now, mine, source, watch, choices, names, stay, onWatc
   useEffect(() => screen.current?.focus(), []);
 
   // Says what each one is and who made it, for a few seconds.
-  const [credit, setCredit] = useState({ name: "", by: "", on: false });
+  const [credit, setCredit] = useState({ name: "", by: "", id: "", on: false });
+  const stays = useRef(0);
+  stays.current = s.viNameStays;
   useEffect(() => {
     if (!show) return;
     let timer = 0;
-    show.onShowing = (name, by) => {
-      setCredit({ name, by, on: true });
+    show.onShowing = (name, by, id) => {
+      setCredit({ name, by, id, on: true });
       clearTimeout(timer);
-      timer = window.setTimeout(() => setCredit((c) => ({ ...c, on: false })), 6000);
+      if (stays.current) timer = window.setTimeout(() => setCredit((c) => ({ ...c, on: false })), stays.current * 1000);
     };
     return () => clearTimeout(timer);
   }, [show]);
 
   // A new one starts straight away, when the choice changes, and with each new song.
   const song = now.current?.id;
+  const likes = useRef(liked);
+  likes.current = liked;
+  useEffect(() => show?.likes(liked), [show, liked]);
+  const chosen = JSON.stringify([s.viOrder, s.viLiked, ...Object.entries(s).filter(([id]) => id.startsWith("kind"))]);
+  useEffect(() => show?.again(), [show, chosen]);
   const begun = useRef<{ show: typeof show; watch: Watch } | null>(null);
   useEffect(() => {
     if (!show) return;
     show.from(mine, source);
+    show.likes(likes.current);
     // Saving a visual changes what there is to choose from, but not what's on the screen.
     if (begun.current?.show === show && begun.current.watch === watch) return;
     begun.current = { show, watch };
     void show.next(0);
   }, [show, mine, source, watch]);
+  // One that changes by itself can wait for the beat.
+  const holding = useRef(hold);
+  holding.current = hold;
+  const onward = useCallback(() => {
+    const go = () => void (holding.current || show?.next());
+    settingsNow().viBeat && playing.current ? show?.onBeat(go) : go();
+  }, [show]);
+  const playing = useRef(now.playing);
+  playing.current = now.playing;
   const lastSong = useRef(song);
   useEffect(() => {
     if (lastSong.current === song) return;
     lastSong.current = song;
-    if (!hold) void show?.next();
-  }, [show, song, hold]);
+    if (!hold && (s.viSong || stay === 0)) onward();
+  }, [onward, song, hold, s.viSong, stay]);
   const [count, setCount] = useState(0);
   const next = useCallback(() => {
-    void show?.next(1);
+    void show?.next(Math.min(1, settingsNow().viBlend));
     setCount((n) => n + 1); // it gets its full time
   }, [show]);
   useEffect(() => {
     if (!show || hold || stay === 0) return;
-    const timer = setInterval(() => void show.next(), stay * 1000);
+    const timer = setInterval(onward, stay * 1000);
     return () => clearInterval(timer);
-  }, [show, hold, stay, song, count]);
+    // It starts again with each song only if that brought a new one.
+  }, [show, onward, hold, stay, s.viSong && song, count]);
 
   // The buttons and song name go away when the mouse is still.
   const sleep = useRef(0);
   const wake = useCallback(() => {
     setAwake(true);
     clearTimeout(sleep.current);
-    sleep.current = window.setTimeout(() => setAwake(false), 4000);
-  }, []);
+    if (s.viRest) sleep.current = window.setTimeout(() => setAwake(false), s.viRest * 1000);
+  }, [s.viRest]);
   // The browser also says the mouse moved when only the picture under it changed.
   const mouse = useRef("");
   const moved = (e: MouseEvent) => {
@@ -98,8 +119,9 @@ export function Visuals({ now, mine, source, watch, choices, names, stay, onWatc
   }, [wake, song]);
 
   // Stops the screen turning off. Windows lets go of it when the window is hidden.
+  const staysOn = s.viAwake === "open" || (s.viAwake === "playing" && now.playing);
   useEffect(() => {
-    if (!now.playing) return;
+    if (!staysOn) return;
     let lock: WakeLockSentinel | undefined;
     let done = false;
     const ask = () => {
@@ -113,7 +135,7 @@ export function Visuals({ now, mine, source, watch, choices, names, stay, onWatc
       document.removeEventListener("visibilitychange", ask);
       void lock?.release();
     };
-  }, [now.playing]);
+  }, [staysOn]);
 
   // A layout may have opened it full screen.
   useEffect(() => {
@@ -131,6 +153,10 @@ export function Visuals({ now, mine, source, watch, choices, names, stay, onWatc
     void getCurrentWindow().setFullscreen(on);
   }, []);
 
+  useEffect(() => {
+    if (settingsNow().viFull) fill(true);
+  }, [fill]);
+
   // Everything can be reached from the menu: a right-click, or F2.
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -142,6 +168,7 @@ export function Visuals({ now, mine, source, watch, choices, names, stay, onWatc
         { name: full ? "Leave full screen" : "Full screen", does: "full", act: () => fill(!full) },
         { name: "Next visual", does: "next", act: next },
         { name: "Keep this one", on: hold, act: () => setHold(!hold) },
+        ...(credit.id ? [{ name: "A favourite", on: liked.includes(credit.id), act: () => onLike(credit.id, !liked.includes(credit.id)) }] : []),
         { name: "Show visuals’ names", on: names, act: () => onNames(!names) },
         "line",
         { name: "Change every", heading: true },
@@ -208,19 +235,19 @@ export function Visuals({ now, mine, source, watch, choices, names, stay, onWatc
           // The picture moves the window, as there's nothing else to hold. The second press comes here too.
           onMouseDown={(e) => {
             if (e.button !== 0) return;
-            if (e.detail === 2) fill(!full);
+            if (e.detail === 2) s.viDouble === "full" ? fill(!full) : s.viDouble === "next" && next();
             else if (e.detail === 1 && !full) void getCurrentWindow().startDragging().catch(() => {});
           }}
         />
         {names && credit.name && (
-          <p className="credit" data-on={credit.on || awake}>
+          <p className="credit" data-on={credit.on || awake || s.viNameStays === 0}>
             <b>{credit.name}</b>
             {credit.by && <span>Made by {credit.by}</span>}
           </p>
         )}
-        <footer>
+        <footer data-song={s.viSongName}>
           <div className="playing">
-            {now.current && (
+            {now.current && s.viSongName !== "never" && (
               <>
                 <b>{now.current.title}</b>
                 <span>{now.current.artist}</span>

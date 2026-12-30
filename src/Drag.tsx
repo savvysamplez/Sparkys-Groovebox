@@ -133,32 +133,28 @@ export const Label = ({ at, name }: { at: Point; name: string }) => (
 );
 
 // ---- Samples ----
-// The window looks after the drag, not the button it began on, as that goes when the studio opens in
-// place of the sampler.
+// The window looks after the drag, not the button it began on.
 
 type Held = Point & { what: Carried; moving: boolean };
 let hold: (held: Held) => void = () => {};
 /** Picks a sample up, to go wherever it's taken. It isn't dragged until the mouse has moved a little, unless it has already. */
 export const pickUp = (e: { clientX: number; clientY: number }, what: Carried, moving = false) => hold({ x: e.clientX, y: e.clientY, what, moving });
 
-/** How long to hold something over the studio's place before it opens. */
-const OPENS = 700;
-/** Whether something is over the place that stands for the studio while that isn't showing. */
+/** Whether something is over the place that stands for the studio while that isn't open. */
 export function overStudio({ x, y }: Point) {
   const box = document.querySelector(".to-studio")?.getBoundingClientRect();
   return !!box && x >= box.left && x < box.right && y >= box.top && y < box.bottom;
 }
 
 type SampleDragProps = {
-  /** This window has the studio, but something else is showing. */
+  /** The studio isn't open, so this window has a place that stands for it. */
   hidden: boolean;
-  onOpen: () => void;
   /** It was let go of on the studio's place. */
   onStudio: (what: Carried) => void;
 };
 
 /** Looks after whichever sample is being dragged. There's one of these in the window. */
-export function SampleDrag({ hidden, onOpen, onStudio }: SampleDragProps) {
+export function SampleDrag({ hidden, onStudio }: SampleDragProps) {
   const [held, setHeld] = useState<Held | null>(null);
   const [at, setAt] = useState<Point | null>(null);
   /** What's here that could go to the studio, from this window or another. */
@@ -214,14 +210,6 @@ export function SampleDrag({ hidden, onOpen, onStudio }: SampleDragProps) {
   }, [held]);
 
   const over = hidden && !!near && overStudio(near.at);
-  const opens = over && !near.what.unsaved;
-  const open = useRef(onOpen);
-  open.current = onOpen;
-  useEffect(() => {
-    if (!opens) return;
-    const timer = setTimeout(() => open.current(), OPENS);
-    return () => clearTimeout(timer);
-  }, [opens]);
 
   return (
     <>
@@ -243,7 +231,7 @@ function StudioPlace({ over, unsaved }: { over: boolean; unsaved: boolean }) {
   return (
     <div className={over ? "zone to-studio over" : "zone to-studio"} style={style}>
       Studio
-      <small>{unsaved ? "Let go here to save it first, and then it goes on a track" : "Let go here to put it on a track, or wait here for the studio to open"}</small>
+      <small>{unsaved ? "Let go here to save it first, and then the studio opens with it on a track" : "Let go here to put it on a track, and the studio opens"}</small>
     </div>
   );
 }
@@ -254,12 +242,15 @@ const NAMES: Record<Zone, string> = { now: "Play now", next: "Play next", queue:
 const DECKS: Record<Zone, string> = { ...NAMES, now: "Load on deck 1", next: "Load on deck 2" };
 
 function boxes(withQueue: boolean) {
-  const player = document.querySelector(".decks")!.getBoundingClientRect();
+  const decks = document.querySelector<HTMLElement>(".decks")!;
+  const player = decks.getBoundingClientRect();
+  // While they mix themselves, the song that's playing can be on either deck.
+  const [left, right]: Zone[] = decks.dataset.on === "1" ? ["next", "now"] : ["now", "next"];
   const queue = document.querySelector(".queue"); // it may be folded away
   const half = player.width / 2;
   const all: { zone: Zone; left: number; top: number; width: number; height: number }[] = [
-    { zone: "now", left: player.left, top: player.top, width: half, height: player.height },
-    { zone: "next", left: player.left + half, top: player.top, width: half, height: player.height },
+    { zone: left, left: player.left, top: player.top, width: half, height: player.height },
+    { zone: right, left: player.left + half, top: player.top, width: half, height: player.height },
   ];
   for (const table of document.querySelectorAll<HTMLElement>(".turntable")) {
     const { left, top, width, height } = table.getBoundingClientRect();
@@ -279,7 +270,7 @@ export function zoneAt({ x, y }: Point, withQueue: boolean): Zone | null {
 /** The places songs can be dropped, with the one under the mouse lit up. */
 export function Zones({ at, withQueue }: { at: Point; withQueue: boolean }) {
   const over = zoneAt(at, withQueue);
-  const names = document.querySelector(".booth") ? DECKS : NAMES;
+  const names = document.querySelector(".booth:not(.auto)") ? DECKS : NAMES;
   return boxes(withQueue).map(({ zone, ...box }, i) => (
     <div key={i} className={`zone to-${zone}${zone === over ? " over" : ""}`} style={box}>
       {names[zone]}

@@ -54,5 +54,8 @@ Research: `docs/codex/2026-12-28-plugins-report.md`. **All three stages are buil
   28 ms, but needs a second sound output. Only do it if lips look out of step. Plugins add their own delay.
 - Not known until it's tried: which streaming apps won't let their sound be copied.
 
+## On the studio's tracks
+Built for tracks and groups on 30 December 2026, apart from the DJ's: see [the studio's plan](studio-mixer-plan.md).
+
 ## To-do list, only if they're wanted
 - A rack for each DJ deck. Playing instruments from the studio.

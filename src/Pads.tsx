@@ -10,6 +10,8 @@ import { colourOf, type Colours } from "./look";
 import { LETTERS, makeHands } from "./press";
 import type { Drawings } from "./theme";
 import { useDrawings } from "./themed";
+import { padStart } from "./settings";
+import { useSettings } from "./using";
 import { Tool } from "./Tip";
 
 /** Everything that's holding a pad down, whether it's the mouse, a finger or a key. */
@@ -49,6 +51,7 @@ type BanksProps = {
 
 export function Banks({ samples, places, over, colours, bank, letters, chosen, onBank, onChoose, onMenu }: BanksProps) {
   const drawn = useDrawings();
+  const { padWaves, padNames, padLights } = useSettings();
   const { pads, made, pictures } = samples;
   return (
     <div className="banks">
@@ -62,7 +65,7 @@ export function Banks({ samples, places, over, colours, bank, letters, chosen, o
             {pads.pads.slice(b * BANK, (b + 1) * BANK).map((pad, n) => {
               const i = b * BANK + n;
               const place = places[i + 1] ?? -1;
-              const state = place === -1 ? "" : place === -2 ? "waiting" : "playing";
+              const state = place === -1 || !padLights ? "" : place === -2 ? "waiting" : "playing";
               const name = pad ? nameOf(pad, made) : "Empty";
               return (
                 <button
@@ -71,7 +74,7 @@ export function Banks({ samples, places, over, colours, bank, letters, chosen, o
                   style={mine(drawn, colours, i)}
                   className={["pad", !pad && "bare", state, over === i && "over", chosen === i && "picked"].filter(Boolean).join(" ")}
                   aria-label={pad ? `Pad ${i + 1}, ${name}` : `Pad ${i + 1}, empty`}
-                  title={pad ? `Click to play it and change its settings, or press ${letters ? `${LETTERS[i]}, or ` : ""}${n + 1} with bank ${letter} on. Drag it off to take it to the studio. Right-click for more` : "Choose a sample for this pad"}
+                  title={pad ? `${padNames ? "" : `${name}. `}Click to play it and change its settings, or press ${letters ? `${LETTERS[i]}, or ` : ""}${n + 1} with bank ${letter} on. Drag it off to take it to the studio. Right-click for more` : "Choose a sample for this pad"}
                   // On the way down, so it plays at once.
                   onPointerDown={(e) => {
                     if (e.button !== 0) return;
@@ -101,12 +104,12 @@ export function Banks({ samples, places, over, colours, bank, letters, chosen, o
                 >
                   <span>
                     <b>{i + 1}</b>
-                    <span className="name">{name}</span>
+                    <span className="name">{padNames || !pad ? name : ""}</span>
                     {pad && pad.repeat !== "off" && <Icon name="loop" />}
                     {pad?.keep && <Icon name="pin" />}
                     {letters && <kbd>{LETTERS[i]}</kbd>}
                   </span>
-                  {pictures[i] ? <Picture levels={pictures[i]} /> : pad && pictures[i] === null && <small>The file isn’t there</small>}
+                  {pictures[i] ? padWaves && <Picture levels={pictures[i]} /> : pad && pictures[i] === null && <small>The file isn’t there</small>}
                 </button>
               );
             })}
@@ -150,11 +153,12 @@ type ChosenProps = { number: number; samples: Samples; colours: Colours; onChang
 
 /** The settings of the pad that's chosen. */
 export function ChosenPad({ number, samples, colours, onChange, onMenu }: ChosenProps) {
+  const settings = useSettings();
   const drawn = useDrawings();
   const pad = samples.pads.pads[number];
   if (!pad) return <p className="muted">Pad {number + 1} is empty. Click it to choose a sample, or drag one on to it from My samples.</p>;
   const { pitch, volume, fadeIn, fadeOut, repeat, blend } = pad;
-  const plain = plainPad("");
+  const plain = plainPad("", padStart(settings));
   return (
     <div className="padSettings" style={mine(drawn, colours, number)}>
       <div className="padDials">

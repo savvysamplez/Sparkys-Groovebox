@@ -13,7 +13,7 @@ use crate::{
 
 const RATE: f64 = SAMPLE_RATE as f64;
 /// Every cut is eased over this long, as a sudden one clicks.
-const EASE: f64 = 0.003;
+pub const EASE: f64 = 0.003;
 /// The end of one that goes round takes this long to go over to its start.
 const JOIN: f64 = 0.005;
 /// The shortest sample worth having, in seconds.
@@ -52,6 +52,11 @@ impl Edit {
 /// Makes the finished sample. With `looped`, its end runs into its start without a gap, unless
 /// it's meant to fade.
 pub fn cut(sound: &[Small], edit: &Edit, looped: bool) -> Vec<Small> {
+    eased(sound, edit, looped, EASE)
+}
+
+/// The same, with at least this many seconds of fade at each end. A sound that goes round has none.
+pub fn eased(sound: &[Small], edit: &Edit, looped: bool, least: f64) -> Vec<Small> {
     let at = |seconds: f64| ((seconds.max(0.0) * RATE).round() as usize).min(sound.len());
     let (from, to) = (at(edit.from).min(at(edit.to)), at(edit.to));
     if from == to {
@@ -85,7 +90,10 @@ pub fn cut(sound: &[Small], edit: &Edit, looped: bool) -> Vec<Small> {
         }
         frames.drain(..lead);
     } else {
-        ease(&mut frames, edit.fade.max(EASE));
+        let fade = edit.fade.max(least);
+        if fade > 0.0 {
+            ease(&mut frames, fade);
+        }
     }
     frames.into_iter().map(small).collect()
 }
@@ -148,8 +156,19 @@ pub fn outline(sound: &[Small], from: f64, to: f64, count: usize) -> Vec<u8> {
 
 /// A WAV file. The beats go in as cue points, which other programs can show too.
 pub fn to_wav(sound: &[Small], beats: &[f64]) -> Vec<u8> {
+    wav(16, sound.len(), sound.iter().flatten().flat_map(|s| s.to_le_bytes()), beats)
+}
+
+/// The same in 24 bits, which keeps quiet parts cleaner.
+pub fn to_deep_wav(sound: &[Frame], beats: &[f64]) -> Vec<u8> {
+    let number = |s: &f32| ((f64::from(*s) * 8_388_608.0).round() as i32).clamp(-8_388_608, 8_388_607);
+    wav(24, sound.len(), sound.iter().flatten().flat_map(|s| number(s).to_le_bytes().into_iter().take(3)), beats)
+}
+
+fn wav(bits: u16, frames: usize, sound: impl Iterator<Item = u8>, beats: &[f64]) -> Vec<u8> {
+    let each = usize::from(bits / 8) * 2;
     let cues = if beats.is_empty() { 0 } else { 12 + beats.len() * 24 };
-    let data = sound.len() * 4;
+    let data = frames * each;
     let mut file = Vec::with_capacity(44 + cues + data);
     let number = |file: &mut Vec<u8>, n: usize| file.extend((n as u32).to_le_bytes());
     file.extend(b"RIFF");
@@ -160,8 +179,8 @@ pub fn to_wav(sound: &[Small], beats: &[f64]) -> Vec<u8> {
         file.extend(n.to_le_bytes()); // plain samples, in stereo
     }
     number(&mut file, SAMPLE_RATE as usize);
-    number(&mut file, SAMPLE_RATE as usize * 4);
-    for n in [4u16, 16] {
+    number(&mut file, SAMPLE_RATE as usize * each);
+    for n in [each as u16, bits] {
         file.extend(n.to_le_bytes());
     }
     if cues > 0 {
@@ -180,7 +199,7 @@ pub fn to_wav(sound: &[Small], beats: &[f64]) -> Vec<u8> {
     }
     file.extend(b"data");
     number(&mut file, data);
-    file.extend(sound.iter().flatten().flat_map(|s| s.to_le_bytes()));
+    file.extend(sound);
     file
 }
 

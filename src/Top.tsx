@@ -2,10 +2,12 @@ import { type CSSProperties, type MouseEvent } from "react";
 import { engine, type Cable, type Now, type Outside, type Sound } from "./engine";
 import { SpaceKey } from "./Area";
 import { Icon, Logo } from "./icons";
+import type { Area } from "./layouts";
 import { ONLY_OURS } from "./Bands";
 import { Meter } from "./Meter";
 import { tip, Tool } from "./Tip";
 import { turnedTo, useTurn } from "./turning";
+import { useSettings } from "./using";
 
 type CatchProps = { onGrab: () => void; /** Which other apps play through the Groovebox. */ cable: Cable; onCable: () => void };
 
@@ -25,16 +27,32 @@ export function Catch({ cable, onGrab, onCable, word = "Grab" }: CatchProps & { 
   );
 }
 
-type Props = CatchProps & { now: Now; outside: Outside; /** What's playing isn't the Groovebox's to change. */ notOurs: boolean; mixing: boolean; canPlay: boolean; sound: Sound; onSound: (sound: Sound) => void; onToggle: () => void; /** Whether the menu is showing. */ menu: boolean; onMenu: (e: MouseEvent<HTMLElement>) => void; /** The decks are being worked by hand. */ dj: boolean; onDj: (on: boolean) => void; /** The visuals' window is open. */ visuals: boolean; onVisuals: () => void };
+type Props = CatchProps & { now: Now; outside: Outside; /** What's playing isn't the Groovebox's to change. */ notOurs: boolean; mixing: boolean; canPlay: boolean; sound: Sound; onSound: (sound: Sound) => void; onToggle: () => void; /** Whether the menu is showing. */ menu: boolean; onMenu: (e: MouseEvent<HTMLElement>) => void; /** The decks are being worked by hand. */ dj: boolean; /** The visuals' window is open. */ visuals: boolean; onVisuals: () => void; apps: AppsProps };
+
+/** `open` is which of the ones with their own windows are open. */
+type AppsProps = { open: Area[]; onDj: () => void; onOpen: (area: "sampler" | "studio") => void };
+
+/** The three programs that the Groovebox is made of. The DJ has the main window, and the others have their own. */
+function Apps({ open, onDj, onOpen }: AppsProps) {
+  const about = (area: "sampler" | "studio", what: string) => (open.includes(area) ? "Bring its window to the front" : what);
+  return (
+    <div className="apps" role="group" aria-label="Programs">
+      <Tool icon="turntable" name="DJ" hint="The decks, the mixer and your songs" does="songs" onClick={onDj} />
+      <Tool icon="sampler" name="Sampler" hint={about("sampler", "Cut up sounds and play them on pads, in a window of its own")} does="sampler" onClick={() => onOpen("sampler")} />
+      <Tool icon="studio" name="Studio" hint={about("studio", "Build a groove from your samples, in a window of its own")} does="studio" onClick={() => onOpen("studio")} />
+    </div>
+  );
+}
 
 /** How loud it is to begin with, as in main.rs. A double-click goes back to it. */
 const USUAL = 0.8;
 
-export function Top({ now, outside, notOurs, mixing, canPlay, sound, onSound, onToggle, menu, onMenu, onGrab, cable, onCable, dj, onDj, visuals, onVisuals }: Props) {
+export function Top({ now, outside, notOurs, mixing, canPlay, sound, onSound, onToggle, menu, onMenu, onGrab, cable, onCable, dj, visuals, onVisuals, apps }: Props) {
   const level = sound.muted ? 0 : Math.round(sound.volume * 100);
   const playing = outside.on ? outside.playing : now.playing;
+  const settings = useSettings();
   // The wheel works anywhere over the speaker, slider or number.
-  const loudness = useTurn<HTMLDivElement>(notOurs ? null : (way, slow) => onSound({ ...sound, muted: false, volume: turnedTo({ value: level, min: 0, max: 100, step: 1 }, way, slow, slow ? 1 : 5) / 100 }));
+  const loudness = useTurn<HTMLDivElement>(notOurs ? null : (way, slow) => onSound({ ...sound, muted: false, volume: turnedTo({ value: level, min: 0, max: 100, step: 1 }, way, slow) / 100 }));
   return (
     <header className="top">
       <div className="title">
@@ -45,6 +63,7 @@ export function Top({ now, outside, notOurs, mixing, canPlay, sound, onSound, on
         <button className="box tool" aria-label="Menu" aria-haspopup="menu" aria-expanded={menu} {...tip("Menu", "Turntables, layouts, visuals and options")} onClick={onMenu}>
           <Icon name="menu" />
         </button>
+        <Apps {...apps} />
       </div>
       <div className="transport" data-area="decks">
         <button className="pause" aria-label={playing ? "Pause" : "Play"} disabled={!canPlay} onClick={onToggle}>
@@ -61,15 +80,7 @@ export function Top({ now, outside, notOurs, mixing, canPlay, sound, onSound, on
         </button>}
         <Catch cable={cable} onGrab={onGrab} onCable={onCable} />
         <Tool icon="visuals" name="Visualiser" hint={visuals ? "Close the Milkdrop visuals" : "Show the Milkdrop visuals, which move to the music"} does="visuals" on={visuals} onClick={onVisuals} />
-        <Meter from={cable.apps.filter((a) => a.on && a.playing && !a.trouble).map((a) => a.name)} />
-        <div className="modes" role="group" aria-label="Who does the mixing">
-          <button aria-pressed={!dj} disabled={outside.on} title={outside.on ? ONLY_OURS : "The songs mix themselves"} onClick={() => dj && onDj(false)}>
-            Auto mix
-          </button>
-          <button aria-pressed={dj} disabled={outside.on} title={outside.on ? ONLY_OURS : "Two decks to mix by hand"} onClick={() => dj || onDj(true)}>
-            DJ
-          </button>
-        </div>
+        {settings.meter && <Meter from={cable.apps.filter((a) => a.on && a.playing && !a.trouble).map((a) => a.name)} />}
       </div>
       <div className="volume" ref={loudness}>
         <button aria-label="Mute" disabled={notOurs} {...(notOurs ? { title: ONLY_OURS } : tip(sound.muted ? "Let it be heard" : "Mute", "Turn the mouse wheel here to change the volume", "silence"))} aria-pressed={sound.muted} onClick={() => onSound({ ...sound, muted: !sound.muted })}>

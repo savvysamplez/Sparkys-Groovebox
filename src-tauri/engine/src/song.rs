@@ -30,6 +30,8 @@ pub struct Song {
     pub gain: f32,
     /// Loudness from 0 to 255, `OUTLINE_RATE` times a second, for drawing the song.
     pub outline: Arc<Vec<u8>>,
+    /// How sure it is that someone is singing, as `ears` finds it, if that has been looked for.
+    pub voices: Option<Arc<Vec<u8>>>,
 }
 
 /// Everything worked out about a song, small enough to save for every song.
@@ -67,6 +69,7 @@ impl Song {
             ends: known.ends,
             gain: known.gain,
             outline: Arc::new(known.outline.clone()),
+            voices: None,
         })
     }
 
@@ -84,7 +87,16 @@ impl Song {
         turn(&mut frames, gain);
         let (starts, ends) = playing_range(&frames);
         let outline = Arc::new(outline(&frames, OUTLINE_RATE));
-        Ok(Song { title, frames: Arc::new(frames), beats: None, starts, ends, gain, outline })
+        Ok(Song { title, frames: Arc::new(frames), beats: None, starts, ends, gain, outline, voices: None })
+    }
+
+    /// As loud as its file, for when songs aren't to be levelled.
+    pub fn as_recorded(mut self) -> Song {
+        let back = 1.0 / self.gain;
+        turn(Arc::make_mut(&mut self.frames).as_mut_slice(), back);
+        self.outline = Arc::new(self.outline.iter().map(|x| (*x as f32 * back) as u8).collect());
+        self.gain = 1.0;
+        self
     }
 
     pub fn find_beats(&mut self, analyser: &mut Analyser) -> Result<()> {
@@ -127,16 +139,19 @@ fn turn(frames: &mut [Frame], gain: f32) {
     frames.as_flattened_mut().iter_mut().for_each(|s| *s *= gain);
 }
 
-/// How much to turn the song up or down to reach the usual loudness.
-fn level(frames: &[Frame]) -> Result<f32> {
+/// How much to turn it up or down to reach the usual loudness. Nothing says how loud it is if it's silent or very short.
+pub fn to_usual(frames: &[Frame]) -> Result<Option<f32>> {
     let mut meter = ebur128::EbuR128::new(2, SAMPLE_RATE, ebur128::Mode::I)?;
     meter.add_frames_f32(frames.as_flattened())?;
     let loudness = meter.loudness_global()?;
-    if !loudness.is_finite() {
-        bail!("This file is silent");
-    }
+    Ok(loudness.is_finite().then(|| 10f64.powf((TARGET_LUFS - loudness) / 20.0) as f32))
+}
+
+/// The same, without making the loudest part of it distort.
+fn level(frames: &[Frame]) -> Result<f32> {
+    let Some(gain) = to_usual(frames)? else { bail!("This file is silent") };
     let peak = frames.as_flattened().iter().fold(1e-6f32, |m, s| m.max(s.abs()));
-    Ok((10f64.powf((TARGET_LUFS - loudness) / 20.0) as f32).min(0.98 / peak))
+    Ok(gain.min(0.98 / peak))
 }
 
 /// Start and end of the part that is within 12 dB of the song's usual level.

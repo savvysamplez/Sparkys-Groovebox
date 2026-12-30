@@ -8,6 +8,7 @@ use groovebox_engine::{
     deck::{deck, Command, Deck},
     mix::{mix, skip, Kind, Options, Timeline},
     pads::{Hit, Repeat, Sample, Shape, SLOTS, WAITING},
+    console::Mix,
     score::{Clip, Score, Turn},
     song::Song,
     Frame, SAMPLE_RATE,
@@ -34,6 +35,7 @@ fn song(bpm: f64, hz: f64, seconds: usize) -> Arc<Song> {
         ends: seconds as f64,
         gain: 1.0,
         outline: Arc::default(),
+        voices: None,
     })
 }
 
@@ -127,7 +129,7 @@ fn mix_now_works_right_to_the_end() {
 #[test]
 fn skip_changes_song_quickly() {
     let (a, b) = (song(120.0, 220.0, 60), song(90.0, 330.0, 60));
-    let timeline = skip(a, b, 12.0);
+    let timeline = skip(a, b, 12.0, None);
     assert_eq!(timeline.join_from(), 12 * RATE);
     assert!(timeline.b_alone_from() < 12 * RATE + RATE / 2);
 }
@@ -273,13 +275,13 @@ fn the_studio_gives_way_to_the_music() {
     controls.set_volume(1.0);
     let sound = steady(8_000, 5 * RATE);
     let clip = Clip { sound, track: 0, at: 0, len: 5 * RATE, every: 5 * RATE, skip: 0 };
-    let score = Arc::new(Score::new(vec![clip], 5 * RATE, RATE as f64 / 2.0, [1.0; 8], true));
+    let score = Arc::new(Score::new(vec![clip], 5 * RATE, RATE as f64 / 2.0, Mix::default(), true));
     send.send(Command::Start { number: 1, timeline: Arc::new(Timeline::solo(song(120.0, 220.0, 60))), at: 0 }).unwrap();
     controls.playing.store(true, Relaxed);
     play(&mut deck, RATE);
 
     // The music is told to pause a moment after the studio starts, which mustn't stop the studio.
-    send.send(Command::Studio(Turn::Load(score.clone()))).unwrap();
+    send.send(Command::Studio(Turn::load(score.clone()))).unwrap();
     send.send(Command::Studio(Turn::Play { at: 0 })).unwrap();
     play(&mut deck, 1_000);
     controls.playing.store(false, Relaxed);
@@ -290,4 +292,27 @@ fn the_studio_gives_way_to_the_music() {
     let out = play(&mut deck, RATE);
     assert_eq!(controls.studio(), 0);
     assert!(out[1_000..].iter().all(|f| (f[0] + f[1]).abs() < 1e-3), "only the music is left");
+}
+
+#[test]
+fn the_equaliser_changes_the_music_but_not_the_pads_or_what_is_grabbed() {
+    let (mut deck, controls, send, _returned) = deck();
+    controls.set_volume(1.0);
+    controls.set_eq(&[-12.0; 5], None);
+    controls.playing.store(true, Relaxed);
+    send.send(Command::Start { number: 1, timeline: Arc::new(Timeline::solo(song(120.0, 440.0, 10))), at: 0 }).unwrap();
+    let loudest = |sound: &[Frame]| sound.iter().map(|f| f[0].abs()).fold(0.0, f32::max);
+    let heard = loudest(&play(&mut deck, 2 * RATE)[RATE..]);
+    assert!(heard < 0.15, "the music is turned down, to {heard}");
+    let kept = controls.grabber.take(1);
+    let grabbed = kept.iter().map(|f| f[0].unsigned_abs()).max().unwrap() as f32 / 32_768.0;
+    assert!((grabbed - 0.3).abs() < 0.01, "but not in the grab, at {grabbed}");
+
+    controls.playing.store(false, Relaxed);
+    play(&mut deck, RATE);
+    let tone: Sample = Arc::new((0..RATE).map(|i| [((i as f64 * 440.0 / RATE as f64 * std::f64::consts::TAU).sin() * 9_830.0) as i16; 2]).collect());
+    send.send(Command::Pads(Hit::Load { slot: 1, sample: Some(tone), shape: Shape::default(), carry: false })).unwrap();
+    send.send(Command::Pads(Hit::Play { slot: 1, at: 0, when: None, press: 1 })).unwrap();
+    let pad = loudest(&play(&mut deck, RATE / 2));
+    assert!((pad - 0.3).abs() < 0.01, "a pad plays as it is, at {pad}");
 }

@@ -8,7 +8,7 @@ use std::{
 
 use groovebox_engine::{
     analyse::Beats,
-    booth::{Act, Mixer, Strip, Taken},
+    booth::{Act, CueAt, Mixer, Rules, Strip, Taken},
     deck::{deck, Command, Controls, Deck},
     mix::Timeline,
     song::Song,
@@ -26,7 +26,7 @@ fn song(bpm: f64, seconds: f64, sound: impl Fn(f64) -> f64) -> Arc<Song> {
         is_bar: (0..count).map(|i| i % 4 == 0).collect(),
         bpm,
     };
-    Arc::new(Song { title: String::new(), frames: Arc::new(frames), beats: Some(beats), starts: 0.0, ends: seconds, gain: 1.0, outline: Arc::default() })
+    Arc::new(Song { title: String::new(), frames: Arc::new(frames), beats: Some(beats), starts: 0.0, ends: seconds, gain: 1.0, voices: None, outline: Arc::default() })
 }
 
 fn tone(hz: f64) -> Arc<Song> {
@@ -123,6 +123,34 @@ fn it_takes_over_from_auto_mix_and_gives_back_without_a_gap() {
     let (number, at) = controls.place();
     assert!(number == 6 && controls.playing.load(Relaxed));
     assert!((at as f64 / RATE - 4.0).abs() < 0.03, "{}", at as f64 / RATE);
+    let settled = &out[8820..];
+    let usual = level(&settled[..4410]);
+    for part in settled.chunks_exact(441) {
+        assert!((level(part) / usual - 1.0).abs() < 0.35, "the sound dipped to {:.2}", level(part) / usual);
+    }
+    assert!(biggest_step(settled) < 0.03, "a click of {}", biggest_step(settled));
+}
+
+#[test]
+fn it_takes_over_on_the_deck_that_the_crossfader_is_at() {
+    let (mut deck, controls, send, _returned) = deck();
+    controls.set_volume(1.0);
+    controls.playing.store(true, Relaxed);
+    let song = tone(220.0);
+    send.send(Command::Start { number: 5, timeline: Arc::new(Timeline::solo(song.clone())), at: 44_100 }).unwrap();
+    let mut out = Vec::new();
+    let mut play = |deck: &mut Deck, seconds: f64| {
+        let mut part = vec![[0.0; 2]; (seconds * RATE) as usize];
+        part.chunks_mut(441).for_each(|c| deck.render(c));
+        out.extend(part.iter().map(|f| f[0]));
+    };
+    play(&mut deck, 1.0);
+    send.send(Command::Booth(Act::Mix(Mixer { cross: 1.0, ..Mixer::default() }))).unwrap();
+    send.send(Command::Booth(Act::Open(Some(Taken { number: 9, song, shift: 0 })))).unwrap();
+    play(&mut deck, 1.0);
+    let side = controls.side(1);
+    assert!(side.playing && side.number == 9 && controls.side(0).number == 0);
+    assert!((side.at / RATE - 3.0).abs() < 0.03, "{}", side.at / RATE);
     let settled = &out[8820..];
     let usual = level(&settled[..4410]);
     for part in settled.chunks_exact(441) {
@@ -437,4 +465,259 @@ fn both_decks_are_worked_out_well_ahead_of_time() {
     }
     println!("each 10 ms took {:.2} ms, and {worst:.2} ms at worst", all / 1000.0);
     assert!(all / 1000.0 < 4.0, "{:.2} ms for each 10", all / 1000.0);
+}
+
+#[test]
+fn a_loop_keeps_perfect_time() {
+    for (lock, speed) in [(true, 1.0), (true, 1.06), (false, 0.93)] {
+        for count in [0.5, 1.0, 4.0] {
+            let mut rig = Rig::new();
+            rig.mix(|_| {});
+            rig.act(Act::Load { side: 0, number: 1, song: ticks(120.0, 1000.0) });
+            rig.act(Act::Lock { side: 0, on: lock });
+            rig.act(Act::Speed { side: 0, speed });
+            rig.act(Act::Seek { side: 0, at: 4.4 }); // a little early for the beat at 4.5
+            rig.act(Act::Play { side: 0, on: true });
+            rig.act(Act::Loop { side: 0, beats: Some(count) });
+            let sound = rig.play(12.0);
+            let what = format!("lock {lock}, speed {speed}, {count} beats");
+            let shown = rig.controls.side(0);
+            assert_eq!((shown.from, shown.to).0.map(|f| (f / RATE * 1000.0).round()), Some(4500.0), "{what}");
+            assert!((shown.to.unwrap() / RATE - 4.5 - count * 0.5).abs() < 1e-6, "{what}");
+            assert!(rig.at(0) > 4.45 && rig.at(0) < 4.5 + count * 0.5, "{what}: it's at {}", rig.at(0));
+            let gap = count.min(1.0) * 0.5 / speed;
+            let first = 0.1 / speed + 0.005;
+            let heard = heard_ticks(&sound, 1000.0);
+            assert!(heard.len() as f64 > 11.5 / gap, "{what}: {} ticks", heard.len());
+            for (i, t) in heard.iter().enumerate() {
+                let due = first + i as f64 * gap;
+                assert!((t - due).abs() < 0.012, "{what}: tick {i} at {t:.3} and not {due:.3}");
+            }
+            // Letting go of it carries on from there.
+            rig.act(Act::Loop { side: 0, beats: None });
+            rig.play(count * 0.5 / speed + 1.0);
+            assert!(rig.at(0) > 4.5 + count * 0.5 && rig.controls.side(0).from.is_none(), "{what}");
+        }
+    }
+}
+
+#[test]
+fn loops_can_be_made_by_hand_resized_and_left() {
+    let mut rig = Rig::new();
+    rig.mix(|_| {});
+    rig.act(Act::Load { side: 0, number: 1, song: tone(110.0) });
+    rig.act(Act::LoopOut { side: 0 }); // nothing to end
+    rig.act(Act::Seek { side: 0, at: 6.46 });
+    rig.act(Act::Play { side: 0, on: true });
+    let mut out = rig.play(0.01);
+    let ends = |rig: &Rig| {
+        let s = rig.controls.side(0);
+        (s.from.map(|f| f / RATE), s.to.map(|t| t / RATE))
+    };
+    let near = |a: (Option<f64>, Option<f64>), b: (f64, f64)| (a.0.unwrap() - b.0).abs() < 1e-6 && (a.1.unwrap() - b.1).abs() < 1e-6;
+    // Both ends catch on the beat, and the end can be a little late.
+    rig.act(Act::LoopIn { side: 0 });
+    out.extend(rig.play(1.1));
+    assert!(ends(&rig).0.is_some() && ends(&rig).1.is_none());
+    rig.act(Act::LoopOut { side: 0 });
+    out.extend(rig.play(0.01));
+    assert!(near(ends(&rig), (6.5, 7.5)), "{:?}", ends(&rig));
+    assert!((rig.at(0) - 6.58).abs() < 0.01, "it kept time, at {}", rig.at(0));
+    // Shorter, and it's put back inside.
+    out.extend(rig.play(0.8));
+    rig.act(Act::Loop { side: 0, beats: Some(1.0) });
+    out.extend(rig.play(0.01));
+    assert!(near(ends(&rig), (6.5, 7.0)) && rig.at(0) < 7.0, "{:?} at {}", ends(&rig), rig.at(0));
+    out.extend(rig.play(3.0));
+    assert!(biggest_step(&out) < 0.012, "a click of {}", biggest_step(&out));
+    // Jumping somewhere else leaves it, but moving about inside doesn't.
+    rig.act(Act::Seek { side: 0, at: 6.7 });
+    rig.play(0.01);
+    assert!(ends(&rig).1.is_some());
+    rig.act(Act::Hot { side: 0, to: Some(20.0) });
+    rig.play(0.01);
+    assert!(ends(&rig) == (None, None) && rig.at(0) > 20.0);
+    // One that would run past the end of the song isn't made.
+    rig.act(Act::Seek { side: 0, at: 39.0 });
+    rig.act(Act::Loop { side: 0, beats: Some(32.0) });
+    rig.play(0.01);
+    assert!(ends(&rig).1.is_none());
+}
+
+#[test]
+fn sync_holds_through_a_loop() {
+    for (looped, count) in [(0, 1.0), (1, 4.0), (1, 0.25)] {
+        let mut rig = Rig::new();
+        rig.mix(|m| m.cross = 0.5);
+        rig.act(Act::Load { side: 0, number: 1, song: ticks(120.0, 1000.0) });
+        rig.act(Act::Load { side: 1, number: 2, song: ticks(126.0, 3300.0) });
+        rig.act(Act::Play { side: 0, on: true });
+        rig.play(2.37);
+        rig.act(Act::Sync(Some(1)));
+        rig.act(Act::Play { side: 1, on: true });
+        rig.play(2.0);
+        rig.act(Act::Loop { side: looped, beats: Some(count) });
+        let within = |sound: &[f32], what: &str| {
+            let (a, b) = (heard_ticks(sound, 1000.0), heard_ticks(sound, 3300.0));
+            for t in a.iter().filter(|t| (0.2..sound.len() as f64 / RATE - 0.2).contains(*t)) {
+                let near = b.iter().map(|m| (m - t).abs()).fold(9.0, f64::min);
+                assert!(near < 0.015, "deck {looped}, {count} beats, {what}: {:.0} ms apart at {t:.2}", near * 1000.0);
+            }
+        };
+        let sound = rig.play(6.0);
+        if count >= 1.0 {
+            within(&sound, "in the loop");
+        } else {
+            let s = rig.controls.side(looped);
+            assert!(s.to.is_some() && s.at < s.to.unwrap(), "sync pulled it out of the loop");
+        }
+        rig.act(Act::Loop { side: looped, beats: None });
+        rig.play(1.0);
+        within(&rig.play(4.0), "afterwards");
+    }
+}
+
+#[test]
+fn hot_cues_jump_and_can_be_tried() {
+    let mut rig = Rig::new();
+    rig.act(Act::Hot { side: 0, to: Some(3.0) }); // with no song
+    rig.act(Act::Load { side: 0, number: 1, song: tone(110.0) });
+    // Stopped, it plays while it's held and goes back there, wherever the main cue is.
+    rig.act(Act::Hot { side: 0, to: Some(10.0) });
+    rig.play(1.0);
+    assert!((rig.at(0) - 11.0).abs() < 0.03 && !rig.controls.side(0).playing);
+    rig.act(Act::Hot { side: 0, to: None });
+    rig.play(0.2);
+    assert!((rig.at(0) - 10.0).abs() < 1e-3, "{}", rig.at(0));
+    // Pressing play while it's held carries on.
+    rig.act(Act::Hot { side: 0, to: Some(12.0) });
+    rig.play(0.5);
+    rig.act(Act::Play { side: 0, on: true });
+    rig.act(Act::Hot { side: 0, to: None });
+    rig.play(0.5);
+    assert!((rig.at(0) - 13.0).abs() < 0.03 && rig.controls.side(0).playing);
+    // Playing, it jumps and keeps going.
+    rig.act(Act::Hot { side: 0, to: Some(5.0) });
+    rig.act(Act::Hot { side: 0, to: None });
+    rig.play(1.0);
+    assert!((rig.at(0) - 6.0).abs() < 0.03 && rig.controls.side(0).playing);
+}
+
+#[test]
+fn a_song_waits_where_the_user_wants_it_to() {
+    let mut late = (*ticks(120.0, 900.0)).clone();
+    late.starts = 1.2;
+    let late = Arc::new(late);
+    for (cue_at, want) in [(CueAt::Bar, 2.5), (CueAt::Sound, 1.2), (CueAt::Start, 0.0)] {
+        let mut rig = Rig::new();
+        rig.act(Act::Rules(Rules { cue_at, ..Rules::default() }));
+        rig.act(Act::Load { side: 0, number: 1, song: late.clone() });
+        rig.play(0.05);
+        assert!((rig.at(0) - want).abs() < 0.001, "{cue_at:?} waits at {}", rig.at(0));
+    }
+}
+
+#[test]
+fn it_can_slow_down_like_a_record() {
+    let mut rig = Rig::new();
+    rig.mix(|_| {});
+    rig.act(Act::Rules(Rules { brake: 1.0, ..Rules::default() }));
+    rig.act(Act::Load { side: 0, number: 1, song: tone(400.0) });
+    rig.act(Act::Play { side: 0, on: true });
+    rig.play(1.0);
+    let before = rig.at(0);
+    rig.act(Act::Play { side: 0, on: false });
+    let first = rig.play(0.25);
+    assert!(!rig.controls.side(0).playing, "the button says it has stopped at once");
+    let second = rig.play(0.25);
+    assert!(pitch(&second) < pitch(&first) - 60.0, "{} then {}", pitch(&first), pitch(&second));
+    let moved = [first, second, rig.play(0.6)].concat();
+    assert!(biggest_step(&moved) < 0.05, "it doesn't click");
+    let gone = rig.at(0) - before;
+    assert!((0.45..0.55).contains(&gone), "half as far as at full speed, not {gone}");
+    assert!(level(&rig.play(0.2)) < 1e-4, "and then there's nothing");
+    // Pressing Play while it's slowing down picks it up again.
+    rig.act(Act::Play { side: 0, on: true });
+    rig.play(0.5);
+    rig.act(Act::Play { side: 0, on: false });
+    rig.play(0.3);
+    rig.act(Act::Play { side: 0, on: true });
+    rig.play(0.2);
+    let from = rig.at(0);
+    rig.play(0.5);
+    assert!((rig.at(0) - from - 0.5).abs() < 0.01 && rig.controls.side(0).playing);
+}
+
+#[test]
+fn a_song_that_ends_can_go_back_to_its_cue() {
+    for (goes_back, want) in [(false, 40.0), (true, 0.5)] {
+        let mut rig = Rig::new();
+        rig.act(Act::Rules(Rules { goes_back, ..Rules::default() }));
+        rig.act(Act::Load { side: 0, number: 1, song: tone(400.0) });
+        rig.act(Act::Seek { side: 0, at: 39.8 });
+        rig.act(Act::Play { side: 0, on: true });
+        rig.play(0.5);
+        assert!((rig.at(0) - want).abs() < 0.01 && !rig.controls.side(0).playing, "it's at {}", rig.at(0));
+    }
+}
+
+#[test]
+fn the_buttons_do_what_the_user_chose() {
+    let mut rig = Rig::new();
+    rig.act(Act::Rules(Rules { cue_holds: false, hot_plays: true, loop_snap: false, ends_snap: false, fresh_speed: false, ..Rules::default() }));
+    rig.act(Act::Load { side: 0, number: 1, song: ticks(120.0, 900.0) });
+    rig.act(Act::Cue { side: 0, down: true });
+    rig.play(0.2);
+    assert!((rig.at(0) - 0.5).abs() < 0.001, "the cue button only marks the place");
+    rig.act(Act::Hot { side: 0, to: Some(4.0) });
+    rig.play(0.1);
+    rig.act(Act::Hot { side: 0, to: None });
+    rig.play(0.2);
+    assert!((rig.at(0) - 4.3).abs() < 0.01 && rig.controls.side(0).playing, "it carries on once it's let go");
+    rig.act(Act::Loop { side: 0, beats: Some(1.0) });
+    rig.play(0.01);
+    let from = rig.controls.side(0).from.unwrap() / RATE;
+    assert!((from - 4.3).abs() < 0.02, "it starts where it was pressed, not at {from}");
+    rig.act(Act::Loop { side: 0, beats: None });
+    rig.act(Act::Speed { side: 0, speed: 1.05 });
+    rig.play(0.05);
+    rig.act(Act::Load { side: 0, number: 2, song: ticks(120.0, 900.0) });
+    rig.play(0.05);
+    assert_eq!(rig.controls.side(0).speed, 1.05, "the tempo stays for the next song");
+}
+
+#[test]
+fn sync_can_line_up_the_bars_or_only_the_tempo() {
+    let beats = |rig: &Rig, side: usize, bpm: f64| (rig.at(side) - 0.5) * bpm / 60.0;
+    for (rules, bars) in [(Rules { bars: true, ..Rules::default() }, true), (Rules { tempo_only: true, ..Rules::default() }, false)] {
+        let mut rig = Rig::new();
+        rig.act(Act::Rules(rules));
+        for (side, bpm) in [(0, 120.0), (1, 126.0)] {
+            rig.act(Act::Load { side, number: side as u32 + 1, song: ticks(bpm, 900.0) });
+        }
+        rig.act(Act::Play { side: 0, on: true });
+        rig.play(1.15); // more than two beats in, so it isn't near the start of a bar
+        rig.act(Act::Play { side: 1, on: true });
+        rig.act(Act::Sync(Some(1)));
+        rig.play(3.0);
+        let apart = (beats(&rig, 1, 126.0) - beats(&rig, 0, 120.0)).rem_euclid(4.0);
+        let apart = apart.min(4.0 - apart);
+        assert!((rig.controls.side(1).speed - 120.0 / 126.0).abs() < 0.001);
+        assert_eq!(apart < 0.05, bars, "they're {apart} beats apart");
+    }
+}
+
+#[test]
+fn a_tone_knob_can_turn_up_more() {
+    let heard = |boost: f32| {
+        let mut rig = Rig::new();
+        rig.act(Act::Rules(Rules { boost, ..Rules::default() }));
+        rig.act(Act::Load { side: 0, number: 1, song: tone(1000.0) });
+        rig.act(Act::Play { side: 0, on: true });
+        rig.mix(|m| m.strips[0].eq = [1.0; 3]);
+        rig.play(0.5);
+        rig.play(0.5)
+    };
+    let more = decibels(&heard(3.0), &heard(0.0));
+    assert!((more - 3.0).abs() < 0.2, "it went up by {more} dB");
 }

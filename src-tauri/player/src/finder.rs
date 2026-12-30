@@ -1,6 +1,7 @@
 //! Works through the library in the background, reading titles and finding beats.
 
 use std::{
+    collections::HashSet,
     panic::{catch_unwind, AssertUnwindSafe},
     path::{Path, PathBuf},
     sync::{
@@ -8,20 +9,21 @@ use std::{
         Arc, Condvar, Mutex,
     },
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::Result;
 use groovebox_engine::{
     analyse::{on_each_thread, Analyser},
-    decode,
+    decode, ears,
     song::Song,
 };
 use serde::Serialize;
 
 use crate::{
+    choose::Switches,
     dj::{Ask, Desk},
-    library::{Library, Progress},
+    library::{Library, Progress, Wanted},
     News, Tell,
 };
 
@@ -52,8 +54,12 @@ impl Work {
     }
 }
 
-/// The name of the setting for whether finding beats is paused.
-const PAUSED: &str = "beatsPaused";
+/// The name of the setting for whether every song's beats are found without being asked for.
+/// It's off until it's turned on, as it's a lot of work for a big folder.
+pub const BY_ITSELF: &str = "beatsByItself";
+
+/// How often to look in the folders for new songs, if the user wants that done while the app is open.
+const LOOK_AGAIN: Duration = Duration::from_secs(5 * 60);
 
 /// Which songs to find beats in.
 struct Plan {
@@ -71,6 +77,8 @@ pub struct State {
     pub paused: bool,
     /// How many of the songs that were asked for are still to do.
     pub asked: usize,
+    /// How many have had their keys looked for.
+    pub keys: i64,
 }
 
 pub struct Finder {
@@ -85,19 +93,47 @@ pub struct Finder {
 impl Finder {
     pub fn start(library: Arc<Library>, desk: Desk, models: PathBuf, tell: Tell) -> Finder {
         let (titles, beats) = (Arc::new(Work::default()), Arc::new(Work::default()));
-        let plan = Arc::new(Plan { paused: AtomicBool::new(library.setting(PAUSED)), asked: Mutex::default() });
+        let plan = Arc::new(Plan { paused: AtomicBool::new(!library.setting::<bool>(BY_ITSELF)), asked: Mutex::default() });
         let reading = {
-            let (library, work, beats, tell) = (library.clone(), titles.clone(), beats.clone(), tell.clone());
+            let (library, plan, desk, work, beats, tell) = (library.clone(), plan.clone(), desk.clone(), titles.clone(), beats.clone(), tell.clone());
             thread::spawn(move || {
                 give_way();
-                if library.rescan().unwrap_or(false) {
-                    tell(News::Library);
-                    beats.wake();
-                }
-                while !work.stopped() {
-                    if !read_titles(&library, &tell) {
-                        work.wait();
+                let look = || {
+                    let new = library.rescan().unwrap_or(false);
+                    if new {
+                        tell(News::Library);
+                        beats.wake();
                     }
+                    new
+                };
+                let when = || library.choice("findNew", "open".to_string());
+                if when() != "never" {
+                    look();
+                }
+                let mut looked = Instant::now();
+                let mut short = 0;
+                while !work.stopped() {
+                    if let Some(gone) = read_titles(&library, &tell) {
+                        if !gone.is_empty() {
+                            short += gone.len();
+                            plan.done(&gone);
+                            tell(News::Gone(gone.clone()));
+                            desk.ask(Ask::Removed(gone));
+                        }
+                        continue;
+                    }
+                    if short > 0 {
+                        tell(News::Short { count: std::mem::take(&mut short), seconds: library.shortest() });
+                        beats.wake(); // which says how many there are to do now
+                    }
+                    if looked.elapsed() > LOOK_AGAIN {
+                        let new = when() == "often" && look();
+                        looked = Instant::now();
+                        if new {
+                            continue;
+                        }
+                    }
+                    work.wait();
                 }
             })
         };
@@ -126,7 +162,7 @@ impl Finder {
         }
         self.beats.wake();
         self.news();
-        self.library.save_setting(PAUSED, &paused)
+        self.library.save_setting(BY_ITSELF, &!paused)
     }
 
     /// Finds the beats of these songs before the rest, even while it's paused.
@@ -134,15 +170,18 @@ impl Finder {
         let todo = self.library.some_songs(songs)?;
         {
             let mut asked = self.plan.asked.lock().unwrap();
-            for song in todo.iter().filter(|s| !s.checked && !s.missing) {
-                if !asked.contains(&song.id) {
-                    asked.push(song.id);
-                }
-            }
+            let already: HashSet<i64> = asked.iter().copied().collect();
+            asked.extend(todo.iter().filter(|s| !s.checked && !s.missing && !already.contains(&s.id)).map(|s| s.id));
         }
         self.beats.wake();
         self.news();
         Ok(())
+    }
+
+    /// These were taken out of the library, so they aren't waited for any more.
+    pub fn forget(&self, songs: &[i64]) {
+        self.plan.done(songs);
+        self.news();
     }
 
     pub fn state(&self) -> Result<State> {
@@ -177,7 +216,7 @@ impl Finder {
 
 impl Plan {
     fn state(&self, library: &Library) -> Result<State> {
-        Ok(State { progress: library.progress()?, paused: self.paused.load(Relaxed), asked: self.asked.lock().unwrap().len() })
+        Ok(State { progress: library.progress()?, paused: self.paused.load(Relaxed), asked: self.asked.lock().unwrap().len(), keys: library.keys_done()? })
     }
 
     /// The songs to do first, and whether to do the rest after them.
@@ -193,29 +232,30 @@ impl Plan {
 
     /// These are done, or can't be.
     fn done(&self, songs: &[i64]) {
+        let songs: HashSet<&i64> = songs.iter().collect();
         self.asked.lock().unwrap().retain(|id| !songs.contains(id));
     }
 }
 
-/// Reads the next few titles, artists and lengths. False when there are none left.
-fn read_titles(library: &Library, tell: &Tell) -> bool {
+/// Reads the next few titles, artists and lengths, and gives back the ones that were too short
+/// to stay. None when there are none left to read.
+fn read_titles(library: &Library, tell: &Tell) -> Option<Vec<i64>> {
     let batch = library.untagged(40).unwrap_or_default();
     if batch.is_empty() {
-        return false;
+        return None;
     }
     let read: Vec<_> = batch
         .into_iter()
         .map(|(id, path)| (id, catch_unwind(|| decode::about(&path)).ok().and_then(Result::ok).unwrap_or_default()))
         .collect();
-    if library.save_tags(&read).is_err() {
-        return false;
-    }
-    tell(News::Songs(read.iter().map(|(id, _)| *id).collect()));
-    true
+    let gone = library.save_tags(&read).ok()?;
+    tell(News::Songs(read.iter().map(|(id, _)| *id).filter(|id| !gone.contains(id)).collect()));
+    Some(gone)
 }
 
 fn find_beats(library: &Library, plan: &Plan, desk: &Desk, models: &Path, work: &Work, tell: &Tell) {
     let mut analyser = None;
+    let mut ears = None;
     let news = |finding| {
         if let Ok(progress) = plan.state(library) {
             tell(News::Beats { progress, finding });
@@ -230,6 +270,10 @@ fn find_beats(library: &Library, plan: &Plan, desk: &Desk, models: &Path, work: 
             plan.done(&first);
             news(None);
             analyser = None; // frees the beat model's memory while there's nothing to do
+            if listen(library, desk, models, &mut ears, tell) {
+                continue;
+            }
+            ears = None;
             work.wait();
             continue;
         };
@@ -270,6 +314,45 @@ fn find_beats(library: &Library, plan: &Plan, desk: &Desk, models: &Path, work: 
         tell(News::Songs(vec![id]));
         news(None);
     }
+}
+
+/// Listens to one song for its key or its singing, if either is wanted and there's one still to do.
+/// Shuffle needs every song's key, but singing only matters in the songs that are about to be mixed.
+fn listen(library: &Library, desk: &Desk, models: &Path, ears: &mut Option<ears::Ears>, tell: &Tell) -> bool {
+    let switches: Switches = library.setting("switches");
+    let urgent = desk.urgent.lock().unwrap().clone();
+    let next = |songs: &[i64], wanted| library.next_unheard(songs, wanted).ok().flatten();
+    let keys = switches.shuffle && switches.match_keys;
+    let singing = next(&urgent.needed, Wanted { key: keys, voices: switches.part_voices });
+    // The song list can show every song's key, and those come last.
+    let shown = || {
+        let all: Vec<i64> = if library.choice("colKey", false) { library.songs().ok()?.iter().filter(|s| s.key.is_none()).map(|s| s.id).collect() } else { Vec::new() };
+        next(&all, Wanted { key: true, voices: false })
+    };
+    let Some((id, path, wanted)) = singing.or_else(|| next(&urgent.soon, Wanted { key: keys, voices: false })).or_else(shown) else { return false };
+    if wanted.voices && ears.is_none() {
+        *ears = ears::Ears::new(models).ok();
+    }
+    let heard = catch_unwind(AssertUnwindSafe(|| {
+        let frames = decode::load(&path).ok()?;
+        let key = wanted.key.then(|| ears::key(&frames));
+        let voices = ears.as_mut().filter(|_| wanted.voices).and_then(|ears| ears.voices(&frames).ok());
+        Some((key, voices))
+    }));
+    if heard.as_ref().is_ok_and(|h| h.is_none()) && !path.exists() {
+        let _ = library.save_missing(id);
+        tell(News::Songs(vec![id]));
+        return true;
+    }
+    // One that can't be listened to is put down as having neither, so it isn't tried for ever.
+    let (key, voices) = heard.ok().flatten().unwrap_or_default();
+    let (key, voices) = (wanted.key.then(|| key.flatten()), wanted.voices.then(|| voices.unwrap_or_default()));
+    if library.save_heard(id, key, voices.as_deref()).is_err() {
+        thread::sleep(Duration::from_secs(1)); // perhaps the disk is full
+    }
+    desk.ask(Ask::Refresh(id));
+    tell(News::Songs(vec![id]));
+    true
 }
 
 /// Lets everything else on the PC go first, so finding beats never slows it down.
